@@ -1373,11 +1373,24 @@ async function loadDatabase() {
             openModal('modal-comprar');
         }
 
+        
+        let isPurchasing = false; // Trava global extra contra cliques duplos
+
         // Confirmar Compra
-        async function executePurchase() {
-    if (!selectedEventForPurchase) return;
+async function executePurchase() {
+    if (!selectedEventForPurchase || isPurchasing) return;
+
+    const confirmBtn = document.querySelector('#modal-comprar button[onclick="executePurchase()"]');
+    const originalHTML = confirmBtn ? confirmBtn.innerHTML : '<i class="fa-solid fa-lock"></i> Confirmar Compra';
 
     try {
+        isPurchasing = true;
+        if (confirmBtn) {
+            confirmBtn.disabled = true;
+            confirmBtn.classList.add('opacity-70', 'cursor-not-allowed');
+            confirmBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Processando pagamento...';
+        }
+
         const res = await fetch('/api/v1/events/' + selectedEventForPurchase.id + '/purchase', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1416,6 +1429,13 @@ async function loadDatabase() {
         openModal('modal-compra-sucesso');
     } catch (err) {
         showNoticeModal('Erro de Conexão', 'Falha ao comunicar com o servidor. Verifique sua internet.');
+    } finally {
+        isPurchasing = false;
+        if (confirmBtn) {
+            confirmBtn.disabled = false;
+            confirmBtn.classList.remove('opacity-70', 'cursor-not-allowed');
+            confirmBtn.innerHTML = originalHTML;
+        }
     }
 }
 
@@ -1487,12 +1507,18 @@ async function loadDatabase() {
         }
 
         // Validar Portaria por Código
-        async function validateTicketGate() {
+        let isValidatingGate = false;
+
+async function validateTicketGate() {
+    if (isValidatingGate) return;
+
     const inputElem = document.getElementById('input-gate-hash');
     const inputCode = inputElem ? inputElem.value.trim().toUpperCase() : '';
     const resultBox = document.getElementById('gate-result-box');
-    if (!resultBox) return;
+    const validateBtn = document.querySelector('button[onclick="validateTicketGate()"]');
+    const originalHTML = validateBtn ? validateBtn.innerHTML : '<i class="fa-solid fa-check-double"></i> Validar Código';
 
+    if (!resultBox) return;
     resultBox.className = 'hidden p-4 rounded-xl border text-sm font-medium';
 
     if (!inputCode) {
@@ -1501,6 +1527,13 @@ async function loadDatabase() {
     }
 
     try {
+        isValidatingGate = true;
+        if (validateBtn) {
+            validateBtn.disabled = true;
+            validateBtn.classList.add('opacity-70', 'cursor-not-allowed');
+            validateBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Validando...';
+        }
+
         const res = await fetch('/api/v1/tickets/validate', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1531,12 +1564,24 @@ async function loadDatabase() {
         resultBox.classList.remove('hidden');
     } catch (err) {
         showNoticeModal('Erro de Conexão', 'Não foi possível validar o ingresso no servidor.');
+    } finally {
+        isValidatingGate = false;
+        if (validateBtn) {
+            validateBtn.disabled = false;
+            validateBtn.classList.remove('opacity-70', 'cursor-not-allowed');
+            validateBtn.innerHTML = originalHTML;
+        }
     }
 }
 
-        // Publicar Evento (Empresa)
-        async function handleCreateEvent(e) {
+        let isCreatingEvent = false;
+
+async function handleCreateEvent(e) {
     if (e) e.preventDefault();
+    if (isCreatingEvent) return false;
+
+    const submitBtn = document.querySelector('#form-create-event button[type="submit"]');
+    const originalHTML = submitBtn ? submitBtn.innerHTML : 'Publicar Atração Imediatamente';
 
     try {
         if (!currentUser || currentUser.role !== 'EMPRESA') {
@@ -1553,6 +1598,13 @@ async function loadDatabase() {
         if (!title || isNaN(price) || isNaN(stock)) {
             showNoticeModal('Dados Inválidos', 'Preencha todos os campos do evento corretamente.');
             return false;
+        }
+
+        isCreatingEvent = true;
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.classList.add('opacity-70', 'cursor-not-allowed');
+            submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i> Publicando evento...';
         }
 
         if (imgInput) {
@@ -1576,8 +1628,10 @@ async function loadDatabase() {
             })
         });
 
+        const data = await res.json().catch(() => ({}));
+
         if (!res.ok) {
-            showNoticeModal('Erro ao Publicar', 'Não foi possível salvar o evento no banco de dados.');
+            showNoticeModal('Erro ao Publicar', data.error || 'Não foi possível salvar o evento no banco.');
             return false;
         }
 
@@ -1593,7 +1647,14 @@ async function loadDatabase() {
         showNoticeModal('Atração Publicada!', `O evento "${title}" foi publicado com sucesso no catálogo.`, 'check');
     } catch (err) {
         console.error("Erro ao publicar evento:", err);
-        showNoticeModal('Erro de Conexão', 'Falha ao enviar o evento para a API.');
+        showNoticeModal('Erro de Conexão', 'Falha ao enviar o evento: ' + err.message);
+    } finally {
+        isCreatingEvent = false;
+        if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.classList.remove('opacity-70', 'cursor-not-allowed');
+            submitBtn.innerHTML = originalHTML;
+        }
     }
     return false;
 }
