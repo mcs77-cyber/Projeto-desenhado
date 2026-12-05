@@ -634,9 +634,9 @@
                 </div>
             </div>
 
-            <button onclick="executePurchase()" class="w-full py-3 bg-brand-500 hover:bg-brand-600 text-slate-950 font-bold rounded-xl text-sm transition shadow-lg shadow-brand-500/20 flex items-center justify-center gap-2">
-                <i class="fa-solid fa-lock"></i> Confirmar Compra
-            </button>
+            <button id="btn-confirm-purchase" onclick="executePurchase(this)" class="w-full py-3 bg-brand-500 hover:bg-brand-600 text-slate-950 font-bold rounded-xl text-sm transition shadow-lg shadow-brand-500/20 flex items-center justify-center gap-2">
+    <i class="fa-solid fa-lock"></i> Confirmar Compra
+</button>
         </div>
     </div>
 
@@ -1374,30 +1374,37 @@ async function loadDatabase() {
         }
 
         
-        let isPurchasing = false; // Trava global extra contra cliques duplos
+        let isPurchasing = false;
 
-        // Confirmar Compra
-async function executePurchase() {
-    if (!selectedEventForPurchase || isPurchasing) return;
+async function executePurchase(btnElement) {
+    if (!selectedEventForPurchase) return;
 
-    const confirmBtn = document.querySelector('#modal-comprar button[onclick="executePurchase()"]');
-    const originalHTML = confirmBtn ? confirmBtn.innerHTML : '<i class="fa-solid fa-lock"></i> Confirmar Compra';
+    if (isPurchasing) {
+        showToast('Aguarde, seu pedido já está sendo processado...');
+        return;
+    }
+
+    const confirmBtn = btnElement || document.getElementById('btn-confirm-purchase');
+    const originalHTML = '<i class="fa-solid fa-lock"></i> Confirmar Compra';
+
+    // Trava imediatamente antes de qualquer operação assíncrona
+    isPurchasing = true;
+    if (confirmBtn) {
+        confirmBtn.disabled = true;
+        confirmBtn.style.pointerEvents = 'none';
+        confirmBtn.classList.remove('bg-brand-500', 'hover:bg-brand-600', 'text-slate-950');
+        confirmBtn.classList.add('bg-amber-500', 'text-slate-950', 'cursor-not-allowed');
+        confirmBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Processando pedido, aguarde...';
+    }
 
     try {
-        isPurchasing = true;
-        if (confirmBtn) {
-            confirmBtn.disabled = true;
-            confirmBtn.classList.add('opacity-70', 'cursor-not-allowed');
-            confirmBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Processando pagamento...';
-        }
-
         const res = await fetch('/api/v1/events/' + selectedEventForPurchase.id + '/purchase', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ user_id: currentUser.id })
         });
 
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
 
         if (!res.ok) {
             showNoticeModal('Erro na Compra', data.error || 'Não foi possível concluir a compra.');
@@ -1433,7 +1440,9 @@ async function executePurchase() {
         isPurchasing = false;
         if (confirmBtn) {
             confirmBtn.disabled = false;
-            confirmBtn.classList.remove('opacity-70', 'cursor-not-allowed');
+            confirmBtn.style.pointerEvents = 'auto';
+            confirmBtn.classList.remove('bg-amber-500', 'cursor-not-allowed');
+            confirmBtn.classList.add('bg-brand-500', 'hover:bg-brand-600', 'text-slate-950');
             confirmBtn.innerHTML = originalHTML;
         }
     }
