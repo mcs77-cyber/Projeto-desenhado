@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="pt-BR" class="h-full bg-slate-900 text-slate-100">
 <head>
+    <link rel="manifest" href="/manifest.json">
+    <meta name="theme-color" content="#0f172a">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>All Tickets - Gestão Centralizada de Eventos e Ingressos</title>
@@ -914,42 +916,56 @@
         };
 
         // Carregar banco de dados com proteção
-        function loadDatabase() {
-            try {
-                const stored = localStorage.getItem(DB_STORAGE_KEY);
-                if (stored) {
-                    const parsed = JSON.parse(stored);
-                    if (parsed && Array.isArray(parsed.users) && Array.isArray(parsed.events)) {
-                        usersDatabase.length = 0;
-                        parsed.users.forEach(u => usersDatabase.push(u));
+        // Registrar Service Worker para PWA
+if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js').catch(err => console.log('SW erro:', err));
+    });
+}
 
-                        eventsDatabase.length = 0;
-                        parsed.events.forEach(e => eventsDatabase.push(e));
-
-                        ticketsDatabase.length = 0;
-                        (parsed.tickets || []).forEach(t => ticketsDatabase.push(t));
-
-                        financialTransactions.length = 0;
-                        (parsed.transactions || []).forEach(tr => financialTransactions.push(tr));
-
-                        companyRequests.length = 0;
-                        (parsed.companyRequests || []).forEach(r => companyRequests.push(r));
-
-                        if (parsed.sessionUserId) {
-                            currentUser = usersDatabase.find(u => u.id === parsed.sessionUserId) || null;
-                        } else {
-                            currentUser = null;
-                        }
-                        return;
-                    }
-                }
-            } catch (err) {
-                console.warn("Erro ao ler LocalStorage:", err);
-            }
-
-            resetStateToDefaultData();
-            saveDatabase();
+// Substitua a função loadDatabase() original por esta:
+async function loadDatabase() {
+    let savedSessionId = null;
+    try {
+        const stored = localStorage.getItem(DB_STORAGE_KEY);
+        if (stored) {
+            savedSessionId = JSON.parse(stored).sessionUserId || null;
         }
+    } catch (e) {}
+
+    try {
+        const res = await fetch('/api/v1/state');
+        if (res.ok) {
+            const data = await res.json();
+            usersDatabase.splice(0, usersDatabase.length, ...data.users);
+            eventsDatabase.splice(0, eventsDatabase.length, ...data.events);
+            ticketsDatabase.splice(0, ticketsDatabase.length, ...data.tickets);
+            financialTransactions.splice(0, financialTransactions.length, ...data.transactions);
+            companyRequests.splice(0, companyRequests.length, ...data.companyRequests);
+            
+            currentUser = savedSessionId 
+                ? (usersDatabase.find(u => u.id === savedSessionId) || null) 
+                : null;
+
+            saveDatabase(); // Salva cópia offline no celular
+            return;
+        }
+    } catch (e) {
+        console.warn('Modo offline ativado: carregando cache local.');
+    }
+
+    // Se estiver sem internet na portaria, lê do localStorage
+    const stored = localStorage.getItem(DB_STORAGE_KEY);
+    if (stored) {
+        const parsed = JSON.parse(stored);
+        usersDatabase.splice(0, usersDatabase.length, ...(parsed.users || []));
+        eventsDatabase.splice(0, eventsDatabase.length, ...(parsed.events || []));
+        ticketsDatabase.splice(0, ticketsDatabase.length, ...(parsed.tickets || []));
+        financialTransactions.splice(0, financialTransactions.length, ...(parsed.transactions || []));
+        companyRequests.splice(0, companyRequests.length, ...(parsed.companyRequests || []));
+        currentUser = savedSessionId ? (usersDatabase.find(u => u.id === savedSessionId) || null) : null;
+    }
+}
 
         // Salvar banco de dados com proteção
         function saveDatabase() {
@@ -986,8 +1002,8 @@
         }
 
         // Inicialização
-        document.addEventListener('DOMContentLoaded', () => {
-            loadDatabase();
+        document.addEventListener('DOMContentLoaded', async () => {
+            await loadDatabase();
             applyEventFilters();
             updateAuthState();
             navigateTo('home');
@@ -1356,61 +1372,50 @@
         }
 
         // Confirmar Compra
-        function executePurchase() {
-            if (!selectedEventForPurchase) return;
+        async function executePurchase() {
+    if (!selectedEventForPurchase) return;
 
-            if (selectedEventForPurchase.stock <= 0) {
-                showNoticeModal('Estoque Esgotado', 'Ingressos esgotados no momento da liquidação.');
-                closeModal('modal-comprar');
-                return;
-            }
+    try {
+        const res = await fetch('/api/v1/events/' + selectedEventForPurchase.id + '/purchase', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ user_id: currentUser.id })
+        });
 
-            selectedEventForPurchase.stock -= 1;
+        const data = await res.json();
 
-            const ticketCode = 'QR-' + Math.random().toString(16).substring(2, 10).toUpperCase();
-            const total = selectedEventForPurchase.price;
-
-            const newTicket = {
-                id: `tkt-${Date.now()}`,
-                user_id: currentUser.id,
-                event_id: selectedEventForPurchase.id,
-                event_title: selectedEventForPurchase.title,
-                price: total,
-                qr_hash: ticketCode,
-                is_used: false,
-                created_at: new Date().toISOString()
-            };
-
-            const newTransaction = {
-                id: `fin-${Date.now()}`,
-                ticket_id: newTicket.id,
-                company_id: selectedEventForPurchase.company_id,
-                total_amount: total,
-                company_share_80: total * 0.80,
-                platform_share_20: total * 0.20
-            };
-
-            ticketsDatabase.push(newTicket);
-            financialTransactions.push(newTransaction);
-            saveDatabase();
-
-            applyEventFilters();
-            renderMyTickets();
-            renderCompanyDashboard();
-            renderAdminTables();
-
+        if (!res.ok) {
+            showNoticeModal('Erro na Compra', data.error || 'Não foi possível concluir a compra.');
             closeModal('modal-comprar');
-
-            const succTitle = document.getElementById('success-event-title');
-            const succCode = document.getElementById('success-ticket-code');
-            const succPrice = document.getElementById('success-event-price');
-
-            if (succTitle) succTitle.textContent = selectedEventForPurchase.title;
-            if (succCode) succCode.textContent = ticketCode;
-            if (succPrice) succPrice.textContent = `R$ ${total.toFixed(2)}`;
-            
-            openModal('modal-compra-sucesso');
+            return;
         }
+
+        const total = Number(data.price || selectedEventForPurchase.price);
+        const ticketCode = data.qr_hash;
+        const eventTitle = selectedEventForPurchase.title;
+
+        await loadDatabase();
+
+        applyEventFilters();
+        renderMyTickets();
+        renderCompanyDashboard();
+        renderAdminTables();
+
+        closeModal('modal-comprar');
+
+        const succTitle = document.getElementById('success-event-title');
+        const succCode = document.getElementById('success-ticket-code');
+        const succPrice = document.getElementById('success-event-price');
+
+        if (succTitle) succTitle.textContent = eventTitle;
+        if (succCode) succCode.textContent = ticketCode;
+        if (succPrice) succPrice.textContent = `R$ ${total.toFixed(2)}`;
+        
+        openModal('modal-compra-sucesso');
+    } catch (err) {
+        showNoticeModal('Erro de Conexão', 'Falha ao comunicar com o servidor. Verifique sua internet.');
+    }
+}
 
         // Renderizar Ingressos Comprados
         function renderMyTickets() {
@@ -1480,103 +1485,116 @@
         }
 
         // Validar Portaria por Código
-        function validateTicketGate() {
-            const inputElem = document.getElementById('input-gate-hash');
-            const inputCode = inputElem ? inputElem.value.trim().toUpperCase() : '';
-            const resultBox = document.getElementById('gate-result-box');
-            if (!resultBox) return;
+        async function validateTicketGate() {
+    const inputElem = document.getElementById('input-gate-hash');
+    const inputCode = inputElem ? inputElem.value.trim().toUpperCase() : '';
+    const resultBox = document.getElementById('gate-result-box');
+    if (!resultBox) return;
 
-            resultBox.className = 'hidden p-4 rounded-xl border text-sm font-medium';
+    resultBox.className = 'hidden p-4 rounded-xl border text-sm font-medium';
 
-            if (!inputCode) {
-                showNoticeModal('Aviso', 'Informe um código de ingresso para validação.');
-                return;
-            }
+    if (!inputCode) {
+        showNoticeModal('Aviso', 'Informe um código de ingresso para validação.');
+        return;
+    }
 
-            const ticket = ticketsDatabase.find(t => t.qr_hash === inputCode);
+    try {
+        const res = await fetch('/api/v1/tickets/validate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ qr_hash: inputCode })
+        });
 
-            if (!ticket) {
-                resultBox.className = 'p-4 rounded-xl border text-sm font-medium bg-amber-500/20 border-amber-500/40 text-amber-300';
-                resultBox.innerHTML = `<i class="fa-solid fa-triangle-exclamation mr-2"></i> <strong>Código Inexistente:</strong> Código Hash de ingresso não encontrado no sistema.`;
-                resultBox.classList.remove('hidden');
-                return;
-            }
+        const data = await res.json();
 
-            if (ticket.is_used) {
-                resultBox.className = 'p-4 rounded-xl border text-sm font-medium bg-rose-500/20 border-rose-500/40 text-rose-300';
-                resultBox.innerHTML = `<i class="fa-solid fa-ban mr-2"></i> <strong>ALERTA:</strong> Ingresso já utilizado anteriormente na portaria. Entrada recusada!`;
-                resultBox.classList.remove('hidden');
-                return;
-            }
-
-            ticket.is_used = true;
-            saveDatabase();
-
-            resultBox.className = 'p-4 rounded-xl border text-sm font-medium bg-emerald-500/20 border-emerald-500/40 text-emerald-300';
-            resultBox.innerHTML = `<i class="fa-solid fa-circle-check mr-2"></i> <strong>Entrada Liberada:</strong> Bilhete "${escapeHtml(ticket.event_title)}" validado e queimado com sucesso!`;
+        if (res.status === 404) {
+            resultBox.className = 'p-4 rounded-xl border text-sm font-medium bg-amber-500/20 border-amber-500/40 text-amber-300';
+            resultBox.innerHTML = `<i class="fa-solid fa-triangle-exclamation mr-2"></i> <strong>Código Inexistente:</strong> ${escapeHtml(data.error)}`;
             resultBox.classList.remove('hidden');
-
-            renderMyTickets();
+            return;
         }
+
+        if (!res.ok) {
+            resultBox.className = 'p-4 rounded-xl border text-sm font-medium bg-rose-500/20 border-rose-500/40 text-rose-300';
+            resultBox.innerHTML = `<i class="fa-solid fa-ban mr-2"></i> <strong>ALERTA:</strong> ${escapeHtml(data.error)}`;
+            resultBox.classList.remove('hidden');
+            return;
+        }
+
+        await loadDatabase();
+        renderMyTickets();
+
+        resultBox.className = 'p-4 rounded-xl border text-sm font-medium bg-emerald-500/20 border-emerald-500/40 text-emerald-300';
+        resultBox.innerHTML = `<i class="fa-solid fa-circle-check mr-2"></i> <strong>Entrada Liberada:</strong> ${escapeHtml(data.message)}`;
+        resultBox.classList.remove('hidden');
+    } catch (err) {
+        showNoticeModal('Erro de Conexão', 'Não foi possível validar o ingresso no servidor.');
+    }
+}
 
         // Publicar Evento (Empresa)
-        function handleCreateEvent(e) {
-            if (e) e.preventDefault();
+        async function handleCreateEvent(e) {
+    if (e) e.preventDefault();
 
-            try {
-                if (!currentUser || currentUser.role !== 'EMPRESA') {
-                    showNoticeModal('Acesso Negado', 'Somente produtoras empresariais podem publicar atrações.');
-                    return false;
-                }
-
-                const title = document.getElementById('new-title').value.trim();
-                const cat = document.getElementById('new-cat').value;
-                const price = parseFloat(document.getElementById('new-price').value);
-                const stock = parseInt(document.getElementById('new-stock').value);
-                let imgInput = document.getElementById('new-img').value.trim();
-
-                if (!title || isNaN(price) || isNaN(stock)) {
-                    showNoticeModal('Dados Inválidos', 'Preencha todos os campos do evento corretamente.');
-                    return false;
-                }
-
-                if (imgInput) {
-                    if (!imgInput.startsWith('http://') && !imgInput.startsWith('https://') && !imgInput.startsWith('data:')) {
-                        imgInput = 'https://' + imgInput;
-                    }
-                } else {
-                    imgInput = FALLBACK_EVENT_IMAGE;
-                }
-
-                const newEvt = {
-                    id: `evt-${Date.now()}`,
-                    company_id: currentUser.id,
-                    title: title,
-                    category: cat,
-                    price: price,
-                    stock: stock,
-                    likes_count: 0,
-                    img: imgInput,
-                    has_img_error: false
-                };
-
-                eventsDatabase.unshift(newEvt);
-                saveDatabase();
-
-                applyEventFilters();
-                renderCompanyDashboard();
-                renderAdminTables();
-
-                const formElem = document.getElementById('form-create-event');
-                if (formElem) formElem.reset();
-                closeModal('modal-novo-evento');
-
-                showNoticeModal('Atração Publicada!', `O evento "${title}" foi publicado com sucesso no catálogo.`, 'check');
-            } catch (err) {
-                console.error("Erro ao publicar evento:", err);
-            }
+    try {
+        if (!currentUser || currentUser.role !== 'EMPRESA') {
+            showNoticeModal('Acesso Negado', 'Somente produtoras empresariais podem publicar atrações.');
             return false;
         }
+
+        const title = document.getElementById('new-title').value.trim();
+        const cat = document.getElementById('new-cat').value;
+        const price = parseFloat(document.getElementById('new-price').value);
+        const stock = parseInt(document.getElementById('new-stock').value);
+        let imgInput = document.getElementById('new-img').value.trim();
+
+        if (!title || isNaN(price) || isNaN(stock)) {
+            showNoticeModal('Dados Inválidos', 'Preencha todos os campos do evento corretamente.');
+            return false;
+        }
+
+        if (imgInput) {
+            if (!imgInput.startsWith('http://') && !imgInput.startsWith('https://') && !imgInput.startsWith('data:')) {
+                imgInput = 'https://' + imgInput;
+            }
+        } else {
+            imgInput = FALLBACK_EVENT_IMAGE;
+        }
+
+        const res = await fetch('/api/v1/events', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                company_id: currentUser.id,
+                title: title,
+                category: cat,
+                price: price,
+                stock: stock,
+                img: imgInput
+            })
+        });
+
+        if (!res.ok) {
+            showNoticeModal('Erro ao Publicar', 'Não foi possível salvar o evento no banco de dados.');
+            return false;
+        }
+
+        await loadDatabase();
+        applyEventFilters();
+        renderCompanyDashboard();
+        renderAdminTables();
+
+        const formElem = document.getElementById('form-create-event');
+        if (formElem) formElem.reset();
+        closeModal('modal-novo-evento');
+
+        showNoticeModal('Atração Publicada!', `O evento "${title}" foi publicado com sucesso no catálogo.`, 'check');
+    } catch (err) {
+        console.error("Erro ao publicar evento:", err);
+        showNoticeModal('Erro de Conexão', 'Falha ao enviar o evento para a API.');
+    }
+    return false;
+}
 
         // Abrir Modal de Edição de Evento
         function openEditEventModal(evtId) {
@@ -1878,77 +1896,83 @@
             }
         }
 
-        function handleLoginSubmit(e) {
-            if (e) e.preventDefault();
-            try {
-                const emailInp = document.getElementById('login-email');
-                const passInp = document.getElementById('login-password');
-                const email = emailInp ? emailInp.value.trim() : '';
-                const password = passInp ? passInp.value : '';
+        async function handleLoginSubmit(e) {
+    if (e) e.preventDefault();
+    try {
+        const emailInp = document.getElementById('login-email');
+        const passInp = document.getElementById('login-password');
+        const email = emailInp ? emailInp.value.trim() : '';
+        const password = passInp ? passInp.value : '';
 
-                const user = usersDatabase.find(u => u.email.toLowerCase() === email.toLowerCase() && u.password === password);
+        const res = await fetch('/api/v1/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password })
+        });
 
-                if (user) {
-                    currentUser = user;
-                    saveDatabase();
-                    closeModal('modal-login');
-                    navigateTo('home');
-                    updateAuthState();
-                    showToast(`Bem-vindo de volta, ${user.name}!`);
-                } else {
-                    showNoticeModal('Falha no Login', 'E-mail ou senha inválidos.');
-                }
-            } catch (err) {
-                console.error("Erro no login:", err);
-            }
+        const data = await res.json();
+
+        if (!res.ok) {
+            showNoticeModal('Falha no Login', data.error || 'E-mail ou senha inválidos.');
             return false;
         }
 
-        function handleRegisterSubmit(e) {
-            if (e) e.preventDefault();
-            try {
-                const nameInp = document.getElementById('reg-name');
-                const emailInp = document.getElementById('reg-email');
-                const passInp = document.getElementById('reg-password');
+        currentUser = data;
+        saveDatabase();
+        closeModal('modal-login');
+        navigateTo('home');
+        updateAuthState();
+        showToast(`Bem-vindo de volta, ${data.name}!`);
+    } catch (err) {
+        console.error("Erro no login:", err);
+        showNoticeModal('Erro de Conexão', 'Não foi possível conectar ao servidor.');
+    }
+    return false;
+}
 
-                const name = nameInp ? nameInp.value.trim() : '';
-                const email = emailInp ? emailInp.value.trim() : '';
-                const password = passInp ? passInp.value : '';
+        async function handleRegisterSubmit(e) {
+    if (e) e.preventDefault();
+    try {
+        const nameInp = document.getElementById('reg-name');
+        const emailInp = document.getElementById('reg-email');
+        const passInp = document.getElementById('reg-password');
 
-                if (!name || !email || !password) {
-                    showNoticeModal('Dados Incompletos', 'Preencha todos os campos.');
-                    return false;
-                }
+        const name = nameInp ? nameInp.value.trim() : '';
+        const email = emailInp ? emailInp.value.trim() : '';
+        const password = passInp ? passInp.value : '';
 
-                if (usersDatabase.some(u => u.email.toLowerCase() === email.toLowerCase())) {
-                    showNoticeModal('E-mail em Uso', 'Este e-mail já está cadastrado.');
-                    return false;
-                }
-
-                const initials = name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'U';
-
-                const newUser = {
-                    id: `usr-${Date.now()}`,
-                    name: name,
-                    email: email,
-                    password: password,
-                    role: 'PUBLICO',
-                    initials: initials
-                };
-
-                usersDatabase.push(newUser);
-                currentUser = newUser;
-                saveDatabase();
-
-                closeModal('modal-cadastro');
-                navigateTo('home');
-                updateAuthState();
-                showNoticeModal('Conta Criada!', `Sua conta [PUBLICO] foi cadastrada com sucesso!`, 'check');
-            } catch (err) {
-                console.error("Erro no cadastro:", err);
-            }
+        if (!name || !email || !password) {
+            showNoticeModal('Dados Incompletos', 'Preencha todos os campos.');
             return false;
         }
+
+        const res = await fetch('/api/v1/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, email, password })
+        });
+
+        const data = await res.json();
+
+        if (!res.ok) {
+            showNoticeModal('Erro no Cadastro', data.error || 'Não foi possível criar a conta.');
+            return false;
+        }
+
+        currentUser = data;
+        saveDatabase();
+        await loadDatabase();
+
+        closeModal('modal-cadastro');
+        navigateTo('home');
+        updateAuthState();
+        showNoticeModal('Conta Criada!', `Sua conta [PUBLICO] foi cadastrada no banco de dados com sucesso!`, 'check');
+    } catch (err) {
+        console.error("Erro no cadastro:", err);
+        showNoticeModal('Erro de Conexão', 'Falha ao enviar dados de cadastro para a API.');
+    }
+    return false;
+}
 
         function logout() {
             currentUser = null;
