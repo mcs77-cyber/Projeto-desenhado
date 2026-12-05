@@ -12,9 +12,31 @@ const pool = new Pool({
     ssl: { rejectUnauthorized: false }
 });
 
-// 1. Sincronizar estado inicial (equivalente ao loadDatabase)
+// 1. Sincronizar estado inicial + Auto-Seed (cria usuários e eventos se o banco estiver vazio)
 app.get('/api/v1/state', async (req, res) => {
     try {
+        // Verifica se os usuários padrão já existem no Neon; se não, cria automaticamente
+        const userCheck = await pool.query('SELECT COUNT(*) FROM users');
+        if (Number(userCheck.rows[0].count) === 0) {
+            await pool.query(`
+                INSERT INTO users (id, name, email, password, role, initials) VALUES 
+                ('usr-1', 'Lucas Silva', 'lucas.silva@email.com', '123', 'PUBLICO', 'LS'),
+                ('usr-2', 'Live Marketing Produções', 'contato@livemarketing.com.br', '123', 'EMPRESA', 'LM'),
+                ('usr-3', 'Suporte All Tickets', 'admin@alltickets.com.br', '123', 'ADMIN', 'AT')
+                ON CONFLICT (id) DO NOTHING;
+            `);
+        }
+
+        // Cria um evento inicial aberto com bastante estoque caso não exista nenhum
+        const eventCheck = await pool.query('SELECT COUNT(*) FROM events');
+        if (Number(eventCheck.rows[0].count) === 0) {
+            await pool.query(`
+                INSERT INTO events (id, company_id, title, category, price, stock, likes_count, img) VALUES 
+                ('evt-demo-1', 'usr-2', 'Festival All Tickets Apresentação 2026', 'Shows e Festivais', 50.00, 100, 15, 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=600&auto=format&fit=crop&q=80')
+                ON CONFLICT (id) DO NOTHING;
+            `);
+        }
+
         const [users, events, tickets, transactions, requests] = await Promise.all([
             pool.query('SELECT id, name, email, role, initials FROM users'),
             pool.query('SELECT * FROM events ORDER BY title ASC'),
@@ -22,6 +44,7 @@ app.get('/api/v1/state', async (req, res) => {
             pool.query('SELECT * FROM financial_transactions'),
             pool.query('SELECT * FROM company_requests')
         ]);
+
         res.json({
             users: users.rows,
             events: events.rows.map(e => ({ ...e, price: Number(e.price) })),
@@ -35,6 +58,7 @@ app.get('/api/v1/state', async (req, res) => {
             companyRequests: requests.rows
         });
     } catch (err) {
+        console.error('Erro no /api/v1/state:', err);
         res.status(500).json({ error: err.message });
     }
 });

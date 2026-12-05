@@ -1011,17 +1011,19 @@ async function loadDatabase() {
 
         // Alternar perfil rapidamente
         function switchQuickUser(userId) {
-            if (userId === 'deslogado') {
-                currentUser = null;
-            } else {
-                currentUser = usersDatabase.find(u => u.id === userId) || null;
-            }
-            
-            saveDatabase();
-            navigateTo('home');
-            updateAuthState();
-            showToast(currentUser ? `Autenticado como ${currentUser.name} [${currentUser.role}]` : 'Sessão encerrada.');
-        }
+    if (userId === 'deslogado') {
+        currentUser = null;
+    } else {
+        currentUser = usersDatabase.find(u => u.id === userId) 
+            || defaultInitialData.users.find(u => u.id === userId) 
+            || null;
+    }
+    
+    saveDatabase();
+    navigateTo('home');
+    updateAuthState();
+    showToast(currentUser ? `Autenticado como ${currentUser.name} [${currentUser.role}]` : 'Sessão encerrada.');
+}
 
         // Atualizar perfil e permissões RBAC
         function updateAuthState() {
