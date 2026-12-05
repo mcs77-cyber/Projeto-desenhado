@@ -156,4 +156,36 @@ app.post('/api/v1/events', async (req, res) => {
     res.status(201).json(result.rows[0]);
 });
 
+app.put('/api/v1/events/:id', async (req, res) => {
+    const { id } = req.params;
+    const { title, category, price, stock, img } = req.body;
+
+    if (!title || isNaN(price) || isNaN(stock)) {
+        return res.status(400).json({ error: 'Dados inválidos para atualizar o evento.' });
+    }
+
+    try {
+        const result = await pool.query(
+            `UPDATE events 
+             SET title = $1,
+                 category = $2,
+                 price = $3,
+                 stock = $4,
+                 img = $5
+             WHERE id = $6
+             RETURNING *`,
+            [title, category, price, stock, img, id]
+        );
+
+        if (result.rowCount === 0) {
+            return res.status(404).json({ error: 'Evento não encontrado no banco.' });
+        }
+
+        res.json(result.rows[0]);
+    } catch (err) {
+        console.error('Erro ao atualizar evento:', err);
+        res.status(500).json({ error: 'Erro interno ao salvar alterações do evento.' });
+    }
+});
+
 module.exports = app;

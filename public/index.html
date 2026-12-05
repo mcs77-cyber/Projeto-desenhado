@@ -1695,52 +1695,65 @@ async function handleCreateEvent(e) {
         }
 
         // Salvar Edição do Evento
-        function saveEditedEvent(e) {
-            if (e) e.preventDefault();
-            try {
-                const evtId = document.getElementById('edit-evt-id').value;
-                const evt = eventsDatabase.find(e => e.id === evtId);
-                if (!evt) return false;
+        async function saveEditedEvent(e) {
+    if (e) e.preventDefault();
+    try {
+        const evtId = document.getElementById('edit-evt-id').value;
+        const evt = eventsDatabase.find(e => e.id === evtId);
+        if (!evt) return false;
 
-                const title = document.getElementById('edit-title').value.trim();
-                const cat = document.getElementById('edit-cat').value;
-                const price = parseFloat(document.getElementById('edit-price').value);
-                const stock = parseInt(document.getElementById('edit-stock').value);
-                let imgInput = document.getElementById('edit-img').value.trim();
+        const title = document.getElementById('edit-title').value.trim();
+        const cat = document.getElementById('edit-cat').value;
+        const price = parseFloat(document.getElementById('edit-price').value);
+        const stock = parseInt(document.getElementById('edit-stock').value);
+        let imgInput = document.getElementById('edit-img').value.trim();
 
-                if (!title || isNaN(price) || isNaN(stock)) {
-                    showNoticeModal('Dados Inválidos', 'Preencha os campos corretamente.');
-                    return false;
-                }
-
-                if (imgInput) {
-                    if (!imgInput.startsWith('http://') && !imgInput.startsWith('https://') && !imgInput.startsWith('data:')) {
-                        imgInput = 'https://' + imgInput;
-                    }
-                } else {
-                    imgInput = FALLBACK_EVENT_IMAGE;
-                }
-
-                evt.title = title;
-                evt.category = cat;
-                evt.price = price;
-                evt.stock = stock;
-                evt.img = imgInput;
-                evt.has_img_error = false;
-
-                saveDatabase();
-
-                applyEventFilters();
-                renderCompanyDashboard();
-                renderAdminTables();
-
-                closeModal('modal-editar-evento');
-                showNoticeModal('Atração Atualizada!', `As alterações do evento "${title}" foram salvas.`, 'check');
-            } catch (err) {
-                console.error("Erro ao salvar edição:", err);
-            }
+        if (!title || isNaN(price) || isNaN(stock)) {
+            showNoticeModal('Dados Inválidos', 'Preencha os campos corretamente.');
             return false;
         }
+
+        if (imgInput) {
+            if (!imgInput.startsWith('http://') && !imgInput.startsWith('https://') && !imgInput.startsWith('data:')) {
+                imgInput = 'https://' + imgInput;
+            }
+        } else {
+            imgInput = FALLBACK_EVENT_IMAGE;
+        }
+
+        const res = await fetch(`/api/v1/events/${evtId}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                title,
+                category: cat,
+                price,
+                stock,
+                img: imgInput
+            })
+        });
+
+        const data = await res.json().catch(() => ({}));
+
+        if (!res.ok) {
+            showNoticeModal('Erro ao Salvar', data.error || 'Não foi possível atualizar o evento no banco.');
+            return false;
+        }
+
+        await loadDatabase();
+
+        applyEventFilters();
+        renderCompanyDashboard();
+        renderAdminTables();
+
+        closeModal('modal-editar-evento');
+        showNoticeModal('Atração Atualizada!', `As alterações do evento "${title}" foram salvas no banco de dados.`, 'check');
+    } catch (err) {
+        console.error("Erro ao salvar edição:", err);
+        showNoticeModal('Erro de Conexão', 'Falha ao comunicar com o servidor.');
+    }
+    return false;
+}
 
         // Renderizar Painel da Empresa
         function renderCompanyDashboard() {
