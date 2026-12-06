@@ -901,10 +901,33 @@
         };
 
         if ('serviceWorker' in navigator) {
-            window.addEventListener('load', () => {
-                navigator.serviceWorker.register('/sw.js').catch(err => console.log('SW erro:', err));
-            });
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js').then(reg => {
+            // Força o navegador a checar no servidor se existe um sw.js novo
+            reg.update();
+
+            reg.onupdatefound = () => {
+                const newWorker = reg.installing;
+                if (!newWorker) return;
+                newWorker.onstatechange = () => {
+                    if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                        // Nova versão instalada: recarrega a página automaticamente
+                        window.location.reload();
+                    }
+                };
+            };
+        }).catch(err => console.log('SW erro:', err));
+    });
+
+    // Garante o reload caso o novo worker assuma o controle
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!refreshing) {
+            refreshing = true;
+            window.location.reload();
         }
+    });
+}
 
         // Carregar estado do banco preservando a sessão ativa em memória
         async function loadDatabase() {
