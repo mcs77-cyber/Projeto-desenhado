@@ -1326,15 +1326,35 @@ async function loadDatabase() {
         }
 
         // Curtir evento
-        function likeEvent(evtId) {
-            const evt = eventsDatabase.find(e => e.id === evtId);
-            if (evt) {
-                evt.likes_count = (evt.likes_count || 0) + 1;
-                saveDatabase();
-                applyEventFilters();
-                renderCompanyDashboard();
+        // Curtir evento (persistido no banco de dados)
+async function likeEvent(evtId) {
+    const evt = eventsDatabase.find(e => e.id === evtId);
+    if (!evt) return;
+
+    // Atualiza na tela imediatamente
+    evt.likes_count = (evt.likes_count || 0) + 1;
+    applyEventFilters();
+    renderCompanyDashboard();
+
+    try {
+        const res = await fetch(`/api/v1/events/${evtId}/like`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' }
+        });
+
+        if (res.ok) {
+            const data = await res.json();
+            if (typeof data.likes_count === 'number') {
+                evt.likes_count = data.likes_count;
             }
+            saveDatabase();
+            applyEventFilters();
+            renderCompanyDashboard();
         }
+    } catch (err) {
+        console.error('Erro ao salvar curtida no banco:', err);
+    }
+}
 
         // Abrir Modal de Checkout
         function openBuyModal(eventId) {
@@ -1981,6 +2001,10 @@ async function handleCreateEvent(e) {
             }
         }
 
+        function isValidEmail(email) {
+    return /^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/.test(String(email || '').trim());
+}
+
         async function handleLoginSubmit(e) {
     if (e) e.preventDefault();
     try {
@@ -1988,6 +2012,11 @@ async function handleCreateEvent(e) {
         const passInp = document.getElementById('login-password');
         const email = emailInp ? emailInp.value.trim() : '';
         const password = passInp ? passInp.value : '';
+
+        if (!isValidEmail(email)) {
+            showNoticeModal('E-mail Inválido', 'Digite um e-mail completo com @ e domínio (ex: nome@gmail.com).');
+            return false;
+        }
 
         const res = await fetch('/api/v1/login', {
             method: 'POST',
@@ -2015,7 +2044,7 @@ async function handleCreateEvent(e) {
     return false;
 }
 
-        async function handleRegisterSubmit(e) {
+async function handleRegisterSubmit(e) {
     if (e) e.preventDefault();
     try {
         const nameInp = document.getElementById('reg-name');
@@ -2028,6 +2057,11 @@ async function handleCreateEvent(e) {
 
         if (!name || !email || !password) {
             showNoticeModal('Dados Incompletos', 'Preencha todos os campos.');
+            return false;
+        }
+
+        if (!isValidEmail(email)) {
+            showNoticeModal('E-mail Inválido', 'Informe um endereço de e-mail válido (ex: marcos@gmail.com ou nome@outlook.com).');
             return false;
         }
 
@@ -2059,6 +2093,11 @@ async function handleCreateEvent(e) {
     return false;
 }
 
+
+
+
+        
+
         function logout() {
             currentUser = null;
             saveDatabase();
@@ -2070,10 +2109,15 @@ async function handleCreateEvent(e) {
         function submitCompanyBindingRequest(e) {
             if (e) e.preventDefault();
             try {
-                const name = document.getElementById('req-company-name').value;
-                const cnpj = document.getElementById('req-cnpj').value;
-                const email = document.getElementById('req-email').value;
-                const desc = document.getElementById('req-desc').value;
+                const name = document.getElementById('req-company-name').value.trim();
+                const cnpj = document.getElementById('req-cnpj').value.trim();
+                const email = document.getElementById('req-email').value.trim();
+                const desc = document.getElementById('req-desc').value.trim();
+
+                if (!isValidEmail(email)) {
+                    showNoticeModal('E-mail Inválido', 'Digite um e-mail comercial válido (ex: contato@empresa.com.br).');
+                    return false;
+                }
 
                 const newReq = {
                     id: `REQ-${Math.floor(100 + Math.random() * 900)}`,
@@ -2140,9 +2184,15 @@ async function handleCreateEvent(e) {
 
                 const inpName = document.getElementById('input-name');
                 const inpEmail = document.getElementById('input-email');
+                const newEmail = inpEmail ? inpEmail.value.trim() : currentUser.email;
+
+                if (!isValidEmail(newEmail)) {
+                    showNoticeModal('E-mail Inválido', 'Digite um endereço de e-mail válido (ex: nome@gmail.com).');
+                    return false;
+                }
 
                 if (inpName) currentUser.name = inpName.value.trim();
-                if (inpEmail) currentUser.email = inpEmail.value.trim();
+                currentUser.email = newEmail;
                 currentUser.initials = currentUser.name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'U';
 
                 const idx = usersDatabase.findIndex(u => u.id === currentUser.id);
