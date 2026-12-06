@@ -2002,7 +2002,29 @@ async function handleCreateEvent(e) {
         }
 
         function isValidEmail(email) {
-    return /^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/.test(String(email || '').trim());
+    const clean = String(email || '').trim().toLowerCase();
+    const basicFormat = /^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/;
+    if (!basicFormat.test(clean)) return false;
+
+    const allowedDomains = [
+        'gmail.com',
+        'outlook.com',
+        'outlook.com.br',
+        'hotmail.com',
+        'live.com',
+        'yahoo.com',
+        'yahoo.com.br',
+        'icloud.com',
+        'uol.com.br',
+        'bol.com.br',
+        'terra.com.br',
+        'email.com',
+        'livemarketing.com.br',
+        'alltickets.com.br'
+    ];
+
+    const domain = clean.split('@')[1];
+    return allowedDomains.includes(domain) || /\.(com|org|edu|gov)\.br$/.test(domain);
 }
 
         async function handleLoginSubmit(e) {
