@@ -934,7 +934,8 @@ async function loadDatabase() {
     } catch (e) {}
 
     try {
-        const res = await fetch('/api/v1/state');
+        const fetchHeaders = savedSessionId ? { 'x-user-id': savedSessionId } : {};
+        const res = await fetch('/api/v1/state', { headers: fetchHeaders });
         if (res.ok) {
             const data = await res.json();
             usersDatabase.splice(0, usersDatabase.length, ...data.users);
@@ -984,21 +985,16 @@ async function loadDatabase() {
             }
         }
 
-        function resetStateToDefaultData() {
-            usersDatabase.length = 0;
-            defaultInitialData.users.forEach(u => usersDatabase.push({...u}));
-
-            eventsDatabase.length = 0;
-            defaultInitialData.events.forEach(e => eventsDatabase.push({...e}));
-
-            ticketsDatabase.length = 0;
-            defaultInitialData.tickets.forEach(t => ticketsDatabase.push({...t}));
-
-            financialTransactions.length = 0;
-            defaultInitialData.transactions.forEach(tr => financialTransactions.push({...tr}));
-
-            companyRequests.length = 0;
-            currentUser = null;
+        // Helper centralizado para requisições autenticadas à API
+        async function apiFetch(url, options = {}) {
+            const headers = {
+                'Content-Type': 'application/json',
+                ...(options.headers || {})
+            };
+            if (currentUser && currentUser.id) {
+                headers['x-user-id'] = currentUser.id;
+            }
+            return fetch(url, { ...options, headers });
         }
 
         // Inicialização
@@ -1010,20 +1006,22 @@ async function loadDatabase() {
         });
 
         // Alternar perfil rapidamente
-        function switchQuickUser(userId) {
-    if (userId === 'deslogado') {
-        currentUser = null;
-    } else {
-        currentUser = usersDatabase.find(u => u.id === userId) 
-            || defaultInitialData.users.find(u => u.id === userId) 
-            || null;
-    }
-    
-    saveDatabase();
-    navigateTo('home');
-    updateAuthState();
-    showToast(currentUser ? `Autenticado como ${currentUser.name} [${currentUser.role}]` : 'Sessão encerrada.');
-}
+        async function switchQuickUser(userId) {
+            if (userId === 'deslogado') {
+                currentUser = null;
+            } else {
+                currentUser = usersDatabase.find(u => u.id === userId) 
+                    || defaultInitialData.users.find(u => u.id === userId) 
+                    || null;
+            }
+            
+            saveDatabase();
+            await loadDatabase();
+            applyEventFilters();
+            navigateTo('home');
+            updateAuthState();
+            showToast(currentUser ? `Autenticado como ${currentUser.name} [${currentUser.role}]` : 'Sessão encerrada.');
+        }
 
         // Atualizar perfil e permissões RBAC
         function updateAuthState() {
@@ -1418,9 +1416,8 @@ async function executePurchase(btnElement) {
     }
 
     try {
-        const res = await fetch('/api/v1/events/' + selectedEventForPurchase.id + '/purchase', {
+        const res = await apiFetch('/api/v1/events/' + selectedEventForPurchase.id + '/purchase', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ user_id: currentUser.id })
         });
 
@@ -1563,9 +1560,8 @@ async function validateTicketGate() {
             validateBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Validando...';
         }
 
-        const res = await fetch('/api/v1/tickets/validate', {
+        const res = await apiFetch('/api/v1/tickets/validate', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ qr_hash: inputCode })
         });
 
@@ -1644,9 +1640,8 @@ async function handleCreateEvent(e) {
             imgInput = FALLBACK_EVENT_IMAGE;
         }
 
-        const res = await fetch('/api/v1/events', {
+        const res = await apiFetch('/api/v1/events', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 company_id: currentUser.id,
                 title: title,
@@ -1710,10 +1705,6 @@ async function handleCreateEvent(e) {
             openModal('modal-editar-evento');
         }
 
-        function openEditModal(evtId) {
-            openEditEventModal(evtId);
-        }
-
         // Salvar Edição do Evento
         async function saveEditedEvent(e) {
     if (e) e.preventDefault();
@@ -1741,9 +1732,8 @@ async function handleCreateEvent(e) {
             imgInput = FALLBACK_EVENT_IMAGE;
         }
 
-        const res = await fetch(`/api/v1/events/${evtId}`, {
+        const res = await apiFetch(`/api/v1/events/${evtId}`, {
             method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 title,
                 category: cat,
@@ -1774,6 +1764,38 @@ async function handleCreateEvent(e) {
     }
     return false;
 }
+
+        // Excluir Evento (com confirmação)
+        function confirmDeleteEvent(evtId, evtTitle) {
+            showNoticeModal(
+                'Excluir Atração',
+                `Tem certeza que deseja excluir o evento "${evtTitle}"? Esta ação não pode ser desfeita.`,
+                'warning',
+                [
+                    { label: 'Sim, Excluir Evento', primary: true, action: () => deleteEvent(evtId) },
+                    { label: 'Cancelar', primary: false, action: () => {} }
+                ]
+            );
+        }
+
+        async function deleteEvent(evtId) {
+            try {
+                const res = await apiFetch(`/api/v1/events/${evtId}`, { method: 'DELETE' });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    showNoticeModal('Erro ao Excluir', data.error || 'Não foi possível excluir o evento.');
+                    return;
+                }
+                await loadDatabase();
+                applyEventFilters();
+                renderCompanyDashboard();
+                renderAdminTables();
+                showToast('Evento excluído com sucesso.');
+            } catch (err) {
+                console.error('Erro ao excluir evento:', err);
+                showNoticeModal('Erro de Conexão', 'Falha ao comunicar com o servidor.');
+            }
+        }
 
         // Renderizar Painel da Empresa
         function renderCompanyDashboard() {
@@ -1814,9 +1836,12 @@ async function handleCreateEvent(e) {
                     <td class="p-3.5">R$ ${Number(evt.price).toFixed(2)}</td>
                     <td class="p-3.5 font-bold ${evt.stock <= 0 ? 'text-rose-400' : 'text-slate-200'}">${evt.stock} un.</td>
                     <td class="p-3.5 text-rose-400 font-semibold"><i class="fa-solid fa-heart mr-1"></i> ${evt.likes_count || 0}</td>
-                    <td class="p-3.5 text-right">
+                    <td class="p-3.5 text-right space-x-1.5 whitespace-nowrap">
                         <button onclick="openEditEventModal('${evt.id}')" class="px-3 py-1.5 bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 font-bold rounded-lg text-xs transition inline-flex items-center gap-1">
                             <i class="fa-solid fa-pen-to-square"></i> Editar
+                        </button>
+                        <button onclick="confirmDeleteEvent('${evt.id}', '${escapeHtml(evt.title).replace(/'/g, "\\'")}')" class="px-3 py-1.5 bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-bold rounded-lg text-xs transition inline-flex items-center gap-1">
+                            <i class="fa-solid fa-trash"></i> Excluir
                         </button>
                     </td>
                 `;
@@ -1953,78 +1978,92 @@ async function handleCreateEvent(e) {
             }
         }
 
-        function promoteUserRole(userId, newRole) {
+        async function promoteUserRole(userId, newRole) {
             const usr = usersDatabase.find(u => u.id === userId);
             if (!usr) return;
-
             const oldRole = usr.role;
-            usr.role = newRole;
 
-            if (currentUser && currentUser.id === usr.id) {
-                currentUser.role = newRole;
-            }
-
-            saveDatabase();
-            updateAuthState();
-            showNoticeModal(
-                'Papel Atualizado!', 
-                `O usuário "${usr.name}" foi alterado de [${oldRole}] para [${newRole}] com sucesso.`, 
-                'check'
-            );
-        }
-
-        function approveCompanyRequest(reqId) {
-            const req = companyRequests.find(r => r.id === reqId);
-            if (req) {
-                req.status = 'APROVADO';
-                const user = usersDatabase.find(u => u.id === req.user_id);
-                if (user) {
-                    user.role = 'EMPRESA';
-                    if (currentUser && currentUser.id === user.id) {
-                        currentUser.role = 'EMPRESA';
-                    }
+            try {
+                const res = await apiFetch(`/api/v1/admin/users/${userId}/role`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ role: newRole })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    showNoticeModal('Erro ao Atualizar Papel', data.error || 'Não foi possível alterar o papel do usuário.');
+                    return;
                 }
-                saveDatabase();
+
+                if (currentUser && currentUser.id === userId) {
+                    currentUser.role = newRole;
+                }
+                await loadDatabase();
                 updateAuthState();
-                showNoticeModal('Solicitação Aprovada', `A empresa "${req.company_name}" foi aprovada e o usuário foi promovido para o papel EMPRESA.`, 'check');
+                showNoticeModal(
+                    'Papel Atualizado!', 
+                    `O usuário "${usr.name}" foi alterado de [${oldRole}] para [${newRole}] no banco de dados.`, 
+                    'check'
+                );
+            } catch (err) {
+                console.error('Erro ao promover/rebaixar usuário:', err);
+                showNoticeModal('Erro de Conexão', 'Não foi possível comunicar com o servidor.');
             }
         }
 
-        function rejectCompanyRequest(reqId) {
+        async function approveCompanyRequest(reqId) {
             const req = companyRequests.find(r => r.id === reqId);
-            if (req) {
-                req.status = 'REJEITADO';
-                saveDatabase();
+            if (!req) return;
+
+            try {
+                const res = await apiFetch(`/api/v1/admin/company-requests/${reqId}`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ status: 'APROVADO' })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    showNoticeModal('Erro na Auditoria', data.error || 'Não foi possível aprovar a solicitação.');
+                    return;
+                }
+
+                if (currentUser && currentUser.id === req.user_id) {
+                    currentUser.role = 'EMPRESA';
+                }
+                await loadDatabase();
+                updateAuthState();
+                showNoticeModal('Solicitação Aprovada', `A empresa "${req.company_name}" foi aprovada e o usuário foi promovido para EMPRESA.`, 'check');
+            } catch (err) {
+                console.error('Erro ao aprovar solicitação:', err);
+                showNoticeModal('Erro de Conexão', 'Falha ao comunicar com o servidor.');
+            }
+        }
+
+        async function rejectCompanyRequest(reqId) {
+            const req = companyRequests.find(r => r.id === reqId);
+            if (!req) return;
+
+            try {
+                const res = await apiFetch(`/api/v1/admin/company-requests/${reqId}`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ status: 'REJEITADO' })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    showNoticeModal('Erro na Auditoria', data.error || 'Não foi possível rejeitar a solicitação.');
+                    return;
+                }
+
+                await loadDatabase();
                 renderAdminTables();
                 renderUserRequests();
                 showToast('Solicitação rejeitada com sucesso.');
+            } catch (err) {
+                console.error('Erro ao rejeitar solicitação:', err);
+                showNoticeModal('Erro de Conexão', 'Falha ao comunicar com o servidor.');
             }
         }
 
         function isValidEmail(email) {
-    const clean = String(email || '').trim().toLowerCase();
-    const basicFormat = /^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/;
-    if (!basicFormat.test(clean)) return false;
-
-    const allowedDomains = [
-        'gmail.com',
-        'outlook.com',
-        'outlook.com.br',
-        'hotmail.com',
-        'live.com',
-        'yahoo.com',
-        'yahoo.com.br',
-        'icloud.com',
-        'uol.com.br',
-        'bol.com.br',
-        'terra.com.br',
-        'email.com',
-        'livemarketing.com.br',
-        'alltickets.com.br'
-    ];
-
-    const domain = clean.split('@')[1];
-    return allowedDomains.includes(domain) || /\.(com|org|edu|gov)\.br$/.test(domain);
+    return /^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/.test(String(email || '').trim());
 }
 
         async function handleLoginSubmit(e) {
@@ -2055,10 +2094,16 @@ async function handleCreateEvent(e) {
 
         currentUser = data;
         saveDatabase();
+        await loadDatabase();
+        currentUser = data;
+        saveDatabase();
+        await loadDatabase();
+        applyEventFilters();
         closeModal('modal-login');
         navigateTo('home');
         updateAuthState();
         showToast(`Bem-vindo de volta, ${data.name}!`);
+
     } catch (err) {
         console.error("Erro no login:", err);
         showNoticeModal('Erro de Conexão', 'Não foi possível conectar ao servidor.');
@@ -2103,6 +2148,7 @@ async function handleRegisterSubmit(e) {
         currentUser = data;
         saveDatabase();
         await loadDatabase();
+        applyEventFilters();
 
         closeModal('modal-cadastro');
         navigateTo('home');
@@ -2128,9 +2174,23 @@ async function handleRegisterSubmit(e) {
             showToast('Você encerrou sua sessão.');
         }
 
-        function submitCompanyBindingRequest(e) {
+        async function submitCompanyBindingRequest(e) {
             if (e) e.preventDefault();
             try {
+                if (!currentUser) {
+                    closeModal('modal-solicitar-vinculacao');
+                    showNoticeModal(
+                        'Faça Login para Continuar',
+                        'Você precisa estar autenticado em uma conta para enviar uma proposta empresarial.',
+                        'lock',
+                        [
+                            { label: 'Entrar na Conta', primary: true, action: () => openModal('modal-login') },
+                            { label: 'Cancelar', primary: false, action: () => {} }
+                        ]
+                    );
+                    return false;
+                }
+
                 const name = document.getElementById('req-company-name').value.trim();
                 const cnpj = document.getElementById('req-cnpj').value.trim();
                 const email = document.getElementById('req-email').value.trim();
@@ -2141,25 +2201,30 @@ async function handleRegisterSubmit(e) {
                     return false;
                 }
 
-                const newReq = {
-                    id: `REQ-${Math.floor(100 + Math.random() * 900)}`,
-                    company_name: name,
-                    cnpj: cnpj,
-                    email: email,
-                    description: desc,
-                    status: 'PENDENTE',
-                    user_id: currentUser ? currentUser.id : 'usr-1'
-                };
+                const res = await apiFetch('/api/v1/company-requests', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        company_name: name,
+                        cnpj: cnpj,
+                        email: email,
+                        description: desc
+                    })
+                });
+                const data = await res.json().catch(() => ({}));
 
-                companyRequests.push(newReq);
-                saveDatabase();
+                if (!res.ok) {
+                    showNoticeModal('Erro ao Enviar Proposta', data.error || 'Não foi possível registrar sua solicitação.');
+                    return false;
+                }
 
+                await loadDatabase();
                 renderUserRequests();
                 renderAdminTables();
                 closeModal('modal-solicitar-vinculacao');
-                showNoticeModal('Proposta Enviada', 'Sua solicitação foi enviada para auditoria da administração.');
+                showNoticeModal('Proposta Enviada', 'Sua solicitação foi salva e enviada para auditoria da administração.', 'check');
             } catch (err) {
                 console.error("Erro na solicitação:", err);
+                showNoticeModal('Erro de Conexão', 'Não foi possível enviar a solicitação ao servidor.');
             }
             return false;
         }
@@ -2199,34 +2264,45 @@ async function handleRegisterSubmit(e) {
             });
         }
 
-        function saveProfile(e) {
+        async function saveProfile(e) {
             if (e) e.preventDefault();
             try {
                 if (!currentUser) return false;
 
                 const inpName = document.getElementById('input-name');
                 const inpEmail = document.getElementById('input-email');
+                const newName = inpName ? inpName.value.trim() : currentUser.name;
                 const newEmail = inpEmail ? inpEmail.value.trim() : currentUser.email;
+
+                if (!newName) {
+                    showNoticeModal('Nome Inválido', 'Informe seu nome completo ou razão social.');
+                    return false;
+                }
 
                 if (!isValidEmail(newEmail)) {
                     showNoticeModal('E-mail Inválido', 'Digite um endereço de e-mail válido (ex: nome@gmail.com).');
                     return false;
                 }
 
-                if (inpName) currentUser.name = inpName.value.trim();
-                currentUser.email = newEmail;
-                currentUser.initials = currentUser.name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'U';
+                const res = await apiFetch('/api/v1/users/me', {
+                    method: 'PUT',
+                    body: JSON.stringify({ name: newName, email: newEmail })
+                });
+                const data = await res.json().catch(() => ({}));
 
-                const idx = usersDatabase.findIndex(u => u.id === currentUser.id);
-                if (idx !== -1) {
-                    usersDatabase[idx] = currentUser;
+                if (!res.ok) {
+                    showNoticeModal('Erro ao Salvar Perfil', data.error || 'Não foi possível atualizar os dados cadastrais.');
+                    return false;
                 }
 
+                currentUser = { ...currentUser, ...data };
                 saveDatabase();
+                await loadDatabase();
                 updateAuthState();
-                showNoticeModal('Perfil Salvo', 'Seus dados cadastrais foram atualizados com sucesso.', 'check');
+                showNoticeModal('Perfil Salvo', 'Seus dados cadastrais foram atualizados no banco de dados com sucesso.', 'check');
             } catch (err) {
                 console.error("Erro ao salvar perfil:", err);
+                showNoticeModal('Erro de Conexão', 'Não foi possível salvar os dados no servidor.');
             }
             return false;
         }
