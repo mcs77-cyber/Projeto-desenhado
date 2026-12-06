@@ -635,8 +635,8 @@
             </div>
 
             <button id="btn-confirm-purchase" onclick="executePurchase(this)" class="w-full py-3 bg-brand-500 hover:bg-brand-600 text-slate-950 font-bold rounded-xl text-sm transition shadow-lg shadow-brand-500/20 flex items-center justify-center gap-2">
-    <i class="fa-solid fa-lock"></i> Confirmar Compra
-</button>
+                <i class="fa-solid fa-lock"></i> Confirmar Compra
+            </button>
         </div>
     </div>
 
@@ -842,29 +842,24 @@
 
     <!-- JAVASCRIPT PRINCIPAL -->
     <script>
-        // Global Error Handler para prevenir travamentos
         window.onerror = function(msg, url, lineNo, columnNo, error) {
             console.error('Erro de Execução:', msg, 'em', url, 'linha:', lineNo);
             return true;
         };
 
         const DB_STORAGE_KEY = 'ALL_TICKETS_DATABASE_V1';
-        
-        // Imagem Padrão SVG embutida (Segura e sem falha de rede/CORS)
         const FALLBACK_EVENT_IMAGE = "data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='400' viewBox='0 0 600 400'%3E%3Crect width='100%25' height='100%25' fill='%231e293b'/%3E%3Crect x='10' y='10' width='580' height='380' rx='16' fill='none' stroke='%23334155' stroke-width='2'/%3E%3Ccircle cx='300' cy='170' r='45' fill='%230f172a' stroke='%2322c55e' stroke-width='3'/%3E%3Cpath d='M285 170 L315 170 M300 155 L300 185' stroke='%2322c55e' stroke-width='3' stroke-linecap='round'/%3E%3Ctext x='50%25' y='260' dominant-baseline='middle' text-anchor='middle' font-family='sans-serif' font-size='18' font-weight='bold' fill='%23cbd5e1'%3EAll Tickets%3C/text%3E%3Ctext x='50%25' y='290' dominant-baseline='middle' text-anchor='middle' font-family='sans-serif' font-size='13' font-weight='600' fill='%2364748b'%3EImagem Padr%C3%A3o do Sistema%3C/text%3E%3C/svg%3E";
 
-        // Estado global do banco de dados
         const usersDatabase = [];
         const eventsDatabase = [];
         const ticketsDatabase = [];
         const financialTransactions = [];
         const companyRequests = [];
 
-        let currentUser = null; // null = Deslogado
+        let currentUser = null;
         let selectedEventForPurchase = null;
         let currentCategoryFilter = 'todos';
 
-        // Escapar HTML para renderização segura
         function escapeHtml(str) {
             if (str === null || str === undefined) return '';
             return String(str)
@@ -875,7 +870,6 @@
                 .replace(/'/g, '&#39;');
         }
 
-        // Tratamento simples para quando a imagem for incompatível ou falhar
         function handleImageError(imgElem, evtId) {
             if (!imgElem) return;
             imgElem.onerror = null;
@@ -893,82 +887,92 @@
             }
         }
 
-        // Dados iniciais padrão
         const defaultInitialData = {
             users: [
                 { id: 'usr-1', name: 'Lucas Silva', email: 'lucas.silva@email.com', password: '123', role: 'PUBLICO', initials: 'LS' },
                 { id: 'usr-2', name: 'Live Marketing Produções', email: 'contato@livemarketing.com.br', password: '123', role: 'EMPRESA', initials: 'LM' },
                 { id: 'usr-3', name: 'Suporte All Tickets', email: 'admin@alltickets.com.br', password: '123', role: 'ADMIN', initials: 'AT' }
             ],
-            events: [
-                { id: 'e3a8910d-2b4a-4f51-b883-92f701b918a2', company_id: 'usr-2', title: 'Maceió Summer Sounds 2026', category: 'Shows e Festivais', price: 100.00, stock: 50, likes_count: 24, img: 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=600&auto=format&fit=crop&q=80', has_img_error: false },
-                { id: 'e4b9910d-3c4a-5f51-a883-82f701b919b3', company_id: 'usr-2', title: 'Teatro Comedy Night Alagoas', category: 'Teatro e Cultura', price: 60.00, stock: 20, likes_count: 12, img: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80', has_img_error: false },
-                { id: 'e5c0010d-4d4a-6f51-c883-72f701b920c4', company_id: 'usr-2', title: 'Nightlife Premium Party', category: 'Festas e Nightlife', price: 120.00, stock: 0, likes_count: 45, img: 'https://images.unsplash.com/photo-1492684223066-81342ee5ff30?w=600&auto=format&fit=crop&q=80', has_img_error: false }
-            ],
-            tickets: [
-                { id: '8f3b20a1-9d11-4c62-81e3-2e008a129999', user_id: 'usr-1', event_id: 'e3a8910d-2b4a-4f51-b883-92f701b918a2', event_title: 'Maceió Summer Sounds 2026', price: 100.00, qr_hash: 'QR-A9F82B10C4', is_used: false, created_at: '2026-09-17T09:10:00Z' }
-            ],
-            transactions: [
-                { id: 'fin-1', ticket_id: '8f3b20a1-9d11-4c62-81e3-2e008a129999', company_id: 'usr-2', total_amount: 100.00, company_share_80: 80.00, platform_share_20: 20.00 }
-            ],
+            events: [],
+            tickets: [],
+            transactions: [],
             companyRequests: [],
             sessionUserId: null
         };
 
-        // Carregar banco de dados com proteção
-        // Registrar Service Worker para PWA
-if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js').catch(err => console.log('SW erro:', err));
-    });
-}
-
-// Substitua a função loadDatabase() original por esta:
-async function loadDatabase() {
-    let savedSessionId = null;
-    try {
-        const stored = localStorage.getItem(DB_STORAGE_KEY);
-        if (stored) {
-            savedSessionId = JSON.parse(stored).sessionUserId || null;
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/sw.js').catch(err => console.log('SW erro:', err));
+            });
         }
-    } catch (e) {}
 
-    try {
-        const fetchHeaders = savedSessionId ? { 'x-user-id': savedSessionId } : {};
-        const res = await fetch('/api/v1/state', { headers: fetchHeaders });
-        if (res.ok) {
-            const data = await res.json();
-            usersDatabase.splice(0, usersDatabase.length, ...data.users);
-            eventsDatabase.splice(0, eventsDatabase.length, ...data.events);
-            ticketsDatabase.splice(0, ticketsDatabase.length, ...data.tickets);
-            financialTransactions.splice(0, financialTransactions.length, ...data.transactions);
-            companyRequests.splice(0, companyRequests.length, ...data.companyRequests);
-            
-            currentUser = savedSessionId 
-                ? (usersDatabase.find(u => u.id === savedSessionId) || null) 
-                : null;
+        // Carregar estado do banco preservando a sessão ativa em memória
+        async function loadDatabase() {
+            let activeUserSnapshot = currentUser ? { ...currentUser } : null;
+            let savedSessionId = activeUserSnapshot ? activeUserSnapshot.id : null;
 
-            saveDatabase(); // Salva cópia offline no celular
-            return;
+            if (!savedSessionId) {
+                try {
+                    const stored = localStorage.getItem(DB_STORAGE_KEY);
+                    if (stored) {
+                        const parsed = JSON.parse(stored);
+                        savedSessionId = parsed.sessionUserId || null;
+                        if (savedSessionId && Array.isArray(parsed.users)) {
+                            activeUserSnapshot = parsed.users.find(u => u.id === savedSessionId) || null;
+                        }
+                    }
+                } catch (e) {}
+            }
+
+            try {
+                const fetchHeaders = savedSessionId ? { 'x-user-id': savedSessionId } : {};
+                const res = await fetch('/api/v1/state', {
+                    headers: fetchHeaders,
+                    cache: 'no-store'
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    usersDatabase.splice(0, usersDatabase.length, ...(data.users || []));
+                    eventsDatabase.splice(0, eventsDatabase.length, ...(data.events || []));
+                    ticketsDatabase.splice(0, ticketsDatabase.length, ...(data.tickets || []));
+                    financialTransactions.splice(0, financialTransactions.length, ...(data.transactions || []));
+                    companyRequests.splice(0, companyRequests.length, ...(data.companyRequests || []));
+
+                    if (savedSessionId) {
+                        const fromServer = usersDatabase.find(u => u.id === savedSessionId);
+                        currentUser = fromServer || activeUserSnapshot || null;
+                        if (currentUser && !fromServer) {
+                            usersDatabase.push(currentUser);
+                        }
+                    } else {
+                        currentUser = null;
+                    }
+
+                    saveDatabase();
+                    return;
+                }
+            } catch (e) {
+                console.warn('Modo offline ativado: carregando cache local.');
+            }
+
+            try {
+                const stored = localStorage.getItem(DB_STORAGE_KEY);
+                if (stored) {
+                    const parsed = JSON.parse(stored);
+                    usersDatabase.splice(0, usersDatabase.length, ...(parsed.users || []));
+                    eventsDatabase.splice(0, eventsDatabase.length, ...(parsed.events || []));
+                    ticketsDatabase.splice(0, ticketsDatabase.length, ...(parsed.tickets || []));
+                    financialTransactions.splice(0, financialTransactions.length, ...(parsed.transactions || []));
+                    companyRequests.splice(0, companyRequests.length, ...(parsed.companyRequests || []));
+                    currentUser = savedSessionId
+                        ? (usersDatabase.find(u => u.id === savedSessionId) || activeUserSnapshot || null)
+                        : null;
+                }
+            } catch (err) {
+                console.warn('Falha ao ler cache local:', err);
+            }
         }
-    } catch (e) {
-        console.warn('Modo offline ativado: carregando cache local.');
-    }
 
-    // Se estiver sem internet na portaria, lê do localStorage
-    const stored = localStorage.getItem(DB_STORAGE_KEY);
-    if (stored) {
-        const parsed = JSON.parse(stored);
-        usersDatabase.splice(0, usersDatabase.length, ...(parsed.users || []));
-        eventsDatabase.splice(0, eventsDatabase.length, ...(parsed.events || []));
-        ticketsDatabase.splice(0, ticketsDatabase.length, ...(parsed.tickets || []));
-        financialTransactions.splice(0, financialTransactions.length, ...(parsed.transactions || []));
-        companyRequests.splice(0, companyRequests.length, ...(parsed.companyRequests || []));
-        currentUser = savedSessionId ? (usersDatabase.find(u => u.id === savedSessionId) || null) : null;
-    }
-}
-
-        // Salvar banco de dados com proteção
         function saveDatabase() {
             try {
                 const payload = {
@@ -985,7 +989,6 @@ async function loadDatabase() {
             }
         }
 
-        // Helper centralizado para requisições autenticadas à API
         async function apiFetch(url, options = {}) {
             const headers = {
                 'Content-Type': 'application/json',
@@ -997,7 +1000,6 @@ async function loadDatabase() {
             return fetch(url, { ...options, headers });
         }
 
-        // Inicialização
         document.addEventListener('DOMContentLoaded', async () => {
             await loadDatabase();
             applyEventFilters();
@@ -1005,16 +1007,15 @@ async function loadDatabase() {
             navigateTo('home');
         });
 
-        // Alternar perfil rapidamente
         async function switchQuickUser(userId) {
             if (userId === 'deslogado') {
                 currentUser = null;
             } else {
-                currentUser = usersDatabase.find(u => u.id === userId) 
-                    || defaultInitialData.users.find(u => u.id === userId) 
+                currentUser = usersDatabase.find(u => u.id === userId)
+                    || defaultInitialData.users.find(u => u.id === userId)
                     || null;
             }
-            
+
             saveDatabase();
             await loadDatabase();
             applyEventFilters();
@@ -1023,24 +1024,21 @@ async function loadDatabase() {
             showToast(currentUser ? `Autenticado como ${currentUser.name} [${currentUser.role}]` : 'Sessão encerrada.');
         }
 
-        // Atualizar perfil e permissões RBAC
         function updateAuthState() {
             const authContainer = document.getElementById('auth-buttons-container');
             const mobAuthContainer = document.getElementById('mobile-auth-container');
             const currentRole = currentUser ? currentUser.role : 'DESLOGADO';
 
-            // Destaque nos botões do topo
             ['deslogado', 'usr-1', 'usr-2', 'usr-3'].forEach(id => {
                 const btn = document.getElementById(`btn-quick-${id}`);
                 if (btn) {
                     const isSelected = (id === 'deslogado' && !currentUser) || (currentUser && currentUser.id === id);
-                    btn.className = isSelected 
-                        ? 'px-2.5 py-1 rounded text-white bg-brand-600 font-bold' 
+                    btn.className = isSelected
+                        ? 'px-2.5 py-1 rounded text-white bg-brand-600 font-bold'
                         : 'px-2.5 py-1 rounded text-slate-300 bg-slate-800 hover:bg-slate-700 transition font-medium';
                 }
             });
 
-            // Status da conta
             const userTitle = document.getElementById('current-user-title');
             const userDesc = document.getElementById('current-user-desc');
 
@@ -1075,7 +1073,7 @@ async function loadDatabase() {
                     }
                 } else {
                     userTitle.textContent = `${currentUser.name} (${currentUser.email})`;
-                    
+
                     let badgeStyle = 'bg-slate-800 text-slate-400 border border-slate-700';
                     if (currentUser.role === 'ADMIN') {
                         badgeStyle = 'bg-amber-500/15 text-amber-400 border border-amber-500/30';
@@ -1109,7 +1107,6 @@ async function loadDatabase() {
                 }
             }
 
-            // Exibição de menus por papel
             const navGroupUser = document.getElementById('nav-group-user');
             const navEmpresa = document.getElementById('nav-empresa');
             const navAdm = document.getElementById('nav-adm');
@@ -1162,13 +1159,12 @@ async function loadDatabase() {
             renderUserRequests();
         }
 
-        // Navegação de abas
         function navigateTo(tabName) {
             if (!currentUser && (tabName === 'conta' || tabName === 'ingressos' || tabName === 'empresa' || tabName === 'adm')) {
                 showNoticeModal(
-                    'Faça Login para Continuar', 
-                    'Para garantir a segurança dos seus ingressos, faça login ou crie sua conta antes de prosseguir.', 
-                    'lock', 
+                    'Faça Login para Continuar',
+                    'Para garantir a segurança dos seus ingressos, faça login ou crie sua conta antes de prosseguir.',
+                    'lock',
                     [
                         { label: 'Entrar na Conta', primary: true, action: () => openModal('modal-login') },
                         { label: 'Cancelar', primary: false, action: () => {} }
@@ -1256,7 +1252,6 @@ async function loadDatabase() {
             renderEvents(filtered);
         }
 
-        // Renderizar Vitrine de Eventos
         function renderEvents(events) {
             const grid = document.getElementById('events-grid');
             if (!grid) return;
@@ -1278,7 +1273,6 @@ async function loadDatabase() {
                 const companyOwner = usersDatabase.find(u => u.id === evt.company_id);
                 const companyName = companyOwner ? companyOwner.name : 'Produtora Parceira';
                 const isOutOfStock = evt.stock <= 0;
-                
                 const hasError = evt.has_img_error || !evt.img;
                 const displayImg = evt.img || FALLBACK_EVENT_IMAGE;
 
@@ -1298,13 +1292,10 @@ async function loadDatabase() {
                         <div class="p-5 space-y-2">
                             <span class="text-[10px] uppercase font-extrabold tracking-wider text-sky-400 bg-sky-500/10 px-2 py-0.5 rounded border border-sky-500/20">${escapeHtml(evt.category)}</span>
                             <h3 class="font-bold text-white text-base leading-snug">${escapeHtml(evt.title)}</h3>
-                            
-                            <!-- MENSAGEM SIMPLES DE IMAGEM INCOMPATÍVEL -->
                             <div id="img-msg-${evt.id}" class="${hasError ? '' : 'hidden'} text-xs text-amber-400 font-medium flex items-center gap-1.5 mt-1">
                                 <i class="fa-solid fa-triangle-exclamation"></i>
                                 <span>Imagem não compatível (exibindo imagem padrão)</span>
                             </div>
-
                             <div class="flex items-center justify-between text-xs text-slate-400 pt-2">
                                 <button onclick="likeEvent('${evt.id}')" class="flex items-center gap-1.5 text-rose-400 hover:text-rose-300 font-semibold bg-rose-500/10 px-2.5 py-1 rounded-lg border border-rose-500/20 transition">
                                     <i class="fa-solid fa-heart"></i> ${evt.likes_count || 0} Curtidas
@@ -1323,44 +1314,40 @@ async function loadDatabase() {
             });
         }
 
-        // Curtir evento
-        // Curtir evento (persistido no banco de dados)
-async function likeEvent(evtId) {
-    const evt = eventsDatabase.find(e => e.id === evtId);
-    if (!evt) return;
+        async function likeEvent(evtId) {
+            const evt = eventsDatabase.find(e => e.id === evtId);
+            if (!evt) return;
 
-    // Atualiza na tela imediatamente
-    evt.likes_count = (evt.likes_count || 0) + 1;
-    applyEventFilters();
-    renderCompanyDashboard();
-
-    try {
-        const res = await fetch(`/api/v1/events/${evtId}/like`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' }
-        });
-
-        if (res.ok) {
-            const data = await res.json();
-            if (typeof data.likes_count === 'number') {
-                evt.likes_count = data.likes_count;
-            }
-            saveDatabase();
+            evt.likes_count = (evt.likes_count || 0) + 1;
             applyEventFilters();
             renderCompanyDashboard();
-        }
-    } catch (err) {
-        console.error('Erro ao salvar curtida no banco:', err);
-    }
-}
 
-        // Abrir Modal de Checkout
+            try {
+                const res = await fetch(`/api/v1/events/${evtId}/like`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' }
+                });
+
+                if (res.ok) {
+                    const data = await res.json();
+                    if (typeof data.likes_count === 'number') {
+                        evt.likes_count = data.likes_count;
+                    }
+                    saveDatabase();
+                    applyEventFilters();
+                    renderCompanyDashboard();
+                }
+            } catch (err) {
+                console.error('Erro ao salvar curtida no banco:', err);
+            }
+        }
+
         function openBuyModal(eventId) {
             if (!currentUser) {
                 showNoticeModal(
-                    'Faça Login para Continuar', 
-                    'Para garantir a segurança dos seus ingressos, faça login ou crie sua conta antes de prosseguir com a compra.', 
-                    'lock', 
+                    'Faça Login para Continuar',
+                    'Para garantir a segurança dos seus ingressos, faça login ou crie sua conta antes de prosseguir com a compra.',
+                    'lock',
                     [
                         { label: 'Entrar na Conta', primary: true, action: () => openModal('modal-login') },
                         { label: 'Cancelar', primary: false, action: () => {} }
@@ -1370,13 +1357,13 @@ async function likeEvent(evtId) {
             }
 
             selectedEventForPurchase = eventsDatabase.find(e => e.id === eventId);
-            
+
             if (!selectedEventForPurchase || selectedEventForPurchase.stock <= 0) {
                 showNoticeModal('Estoque Esgotado', 'Ingressos esgotados para este evento.');
                 return;
             }
 
-            const total = selectedEventForPurchase.price;
+            const total = Number(selectedEventForPurchase.price);
 
             const titleElem = document.getElementById('modal-event-title');
             const stockElem = document.getElementById('modal-event-stock');
@@ -1391,86 +1378,110 @@ async function likeEvent(evtId) {
             openModal('modal-comprar');
         }
 
-        
         let isPurchasing = false;
 
-async function executePurchase(btnElement) {
-    if (!selectedEventForPurchase) return;
+        async function executePurchase(btnElement) {
+            if (!selectedEventForPurchase) return;
 
-    if (isPurchasing) {
-        showToast('Aguarde, seu pedido já está sendo processado...');
-        return;
-    }
+            if (!currentUser || !currentUser.id) {
+                closeModal('modal-comprar');
+                showNoticeModal(
+                    'Sessão Expirada',
+                    'Faça login novamente para concluir a compra.',
+                    'lock',
+                    [{ label: 'Entrar na Conta', primary: true, action: () => openModal('modal-login') }]
+                );
+                return;
+            }
 
-    const confirmBtn = btnElement || document.getElementById('btn-confirm-purchase');
-    const originalHTML = '<i class="fa-solid fa-lock"></i> Confirmar Compra';
+            if (isPurchasing) {
+                showToast('Aguarde, seu pedido já está sendo processado...');
+                return;
+            }
 
-    // Trava imediatamente antes de qualquer operação assíncrona
-    isPurchasing = true;
-    if (confirmBtn) {
-        confirmBtn.disabled = true;
-        confirmBtn.style.pointerEvents = 'none';
-        confirmBtn.classList.remove('bg-brand-500', 'hover:bg-brand-600', 'text-slate-950');
-        confirmBtn.classList.add('bg-amber-500', 'text-slate-950', 'cursor-not-allowed');
-        confirmBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Processando pedido, aguarde...';
-    }
+            const confirmBtn = btnElement || document.getElementById('btn-confirm-purchase');
+            const originalHTML = '<i class="fa-solid fa-lock"></i> Confirmar Compra';
 
-    try {
-        const res = await apiFetch('/api/v1/events/' + selectedEventForPurchase.id + '/purchase', {
-            method: 'POST',
-            body: JSON.stringify({ user_id: currentUser.id })
-        });
+            isPurchasing = true;
+            if (confirmBtn) {
+                confirmBtn.disabled = true;
+                confirmBtn.style.pointerEvents = 'none';
+                confirmBtn.classList.remove('bg-brand-500', 'hover:bg-brand-600', 'text-slate-950');
+                confirmBtn.classList.add('bg-amber-500', 'text-slate-950', 'cursor-not-allowed');
+                confirmBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Processando pedido, aguarde...';
+            }
 
-        const data = await res.json().catch(() => ({}));
+            try {
+                const res = await apiFetch('/api/v1/events/' + selectedEventForPurchase.id + '/purchase', {
+                    method: 'POST',
+                    body: JSON.stringify({ user_id: currentUser.id })
+                });
 
-        if (!res.ok) {
-            showNoticeModal('Erro na Compra', data.error || 'Não foi possível concluir a compra.');
-            closeModal('modal-comprar');
-            return;
+                const data = await res.json().catch(() => ({}));
+
+                if (!res.ok) {
+                    showNoticeModal('Erro na Compra', data.error || 'Não foi possível concluir a compra.');
+                    closeModal('modal-comprar');
+                    return;
+                }
+
+                const total = Number(data.price || selectedEventForPurchase.price);
+                const ticketCode = data.qr_hash;
+                const eventTitle = selectedEventForPurchase.title;
+
+                // Garante atualização imediata na carteira local mesmo antes do reload
+                const newTicket = {
+                    id: data.id || `tkt-${Date.now()}`,
+                    user_id: currentUser.id,
+                    event_id: selectedEventForPurchase.id,
+                    event_title: eventTitle,
+                    price: total,
+                    qr_hash: ticketCode,
+                    is_used: false,
+                    created_at: data.created_at || new Date().toISOString()
+                };
+                if (!ticketsDatabase.some(t => t.qr_hash === ticketCode)) {
+                    ticketsDatabase.unshift(newTicket);
+                }
+                saveDatabase();
+
+                await loadDatabase();
+
+                applyEventFilters();
+                renderMyTickets();
+                renderCompanyDashboard();
+                renderAdminTables();
+
+                closeModal('modal-comprar');
+
+                const succTitle = document.getElementById('success-event-title');
+                const succCode = document.getElementById('success-ticket-code');
+                const succPrice = document.getElementById('success-event-price');
+
+                if (succTitle) succTitle.textContent = eventTitle;
+                if (succCode) succCode.textContent = ticketCode;
+                if (succPrice) succPrice.textContent = `R$ ${total.toFixed(2)}`;
+
+                openModal('modal-compra-sucesso');
+            } catch (err) {
+                showNoticeModal('Erro de Conexão', 'Falha ao comunicar com o servidor. Verifique sua internet.');
+            } finally {
+                isPurchasing = false;
+                if (confirmBtn) {
+                    confirmBtn.disabled = false;
+                    confirmBtn.style.pointerEvents = 'auto';
+                    confirmBtn.classList.remove('bg-amber-500', 'cursor-not-allowed');
+                    confirmBtn.classList.add('bg-brand-500', 'hover:bg-brand-600', 'text-slate-950');
+                    confirmBtn.innerHTML = originalHTML;
+                }
+            }
         }
 
-        const total = Number(data.price || selectedEventForPurchase.price);
-        const ticketCode = data.qr_hash;
-        const eventTitle = selectedEventForPurchase.title;
-
-        await loadDatabase();
-
-        applyEventFilters();
-        renderMyTickets();
-        renderCompanyDashboard();
-        renderAdminTables();
-
-        closeModal('modal-comprar');
-
-        const succTitle = document.getElementById('success-event-title');
-        const succCode = document.getElementById('success-ticket-code');
-        const succPrice = document.getElementById('success-event-price');
-
-        if (succTitle) succTitle.textContent = eventTitle;
-        if (succCode) succCode.textContent = ticketCode;
-        if (succPrice) succPrice.textContent = `R$ ${total.toFixed(2)}`;
-        
-        openModal('modal-compra-sucesso');
-    } catch (err) {
-        showNoticeModal('Erro de Conexão', 'Falha ao comunicar com o servidor. Verifique sua internet.');
-    } finally {
-        isPurchasing = false;
-        if (confirmBtn) {
-            confirmBtn.disabled = false;
-            confirmBtn.style.pointerEvents = 'auto';
-            confirmBtn.classList.remove('bg-amber-500', 'cursor-not-allowed');
-            confirmBtn.classList.add('bg-brand-500', 'hover:bg-brand-600', 'text-slate-950');
-            confirmBtn.innerHTML = originalHTML;
-        }
-    }
-}
-
-        // Renderizar Ingressos Comprados
         function renderMyTickets() {
             const container = document.getElementById('tickets-container');
             if (!container) return;
             const myTickets = currentUser ? ticketsDatabase.filter(t => t.user_id === currentUser.id) : [];
-            
+
             const profileTicketsElem = document.getElementById('profile-tickets-count');
             if (profileTicketsElem) profileTicketsElem.textContent = myTickets.length;
             container.innerHTML = '';
@@ -1532,158 +1543,156 @@ async function executePurchase(btnElement) {
             document.body.removeChild(el);
         }
 
-        // Validar Portaria por Código
         let isValidatingGate = false;
 
-async function validateTicketGate() {
-    if (isValidatingGate) return;
+        async function validateTicketGate() {
+            if (isValidatingGate) return;
 
-    const inputElem = document.getElementById('input-gate-hash');
-    const inputCode = inputElem ? inputElem.value.trim().toUpperCase() : '';
-    const resultBox = document.getElementById('gate-result-box');
-    const validateBtn = document.querySelector('button[onclick="validateTicketGate()"]');
-    const originalHTML = validateBtn ? validateBtn.innerHTML : '<i class="fa-solid fa-check-double"></i> Validar Código';
+            const inputElem = document.getElementById('input-gate-hash');
+            const inputCode = inputElem ? inputElem.value.trim().toUpperCase() : '';
+            const resultBox = document.getElementById('gate-result-box');
+            const validateBtn = document.querySelector('button[onclick="validateTicketGate()"]');
+            const originalHTML = validateBtn ? validateBtn.innerHTML : '<i class="fa-solid fa-check-double"></i> Validar Código';
 
-    if (!resultBox) return;
-    resultBox.className = 'hidden p-4 rounded-xl border text-sm font-medium';
+            if (!resultBox) return;
+            resultBox.className = 'hidden p-4 rounded-xl border text-sm font-medium';
 
-    if (!inputCode) {
-        showNoticeModal('Aviso', 'Informe um código de ingresso para validação.');
-        return;
-    }
+            if (!inputCode) {
+                showNoticeModal('Aviso', 'Informe um código de ingresso para validação.');
+                return;
+            }
 
-    try {
-        isValidatingGate = true;
-        if (validateBtn) {
-            validateBtn.disabled = true;
-            validateBtn.classList.add('opacity-70', 'cursor-not-allowed');
-            validateBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Validando...';
+            try {
+                isValidatingGate = true;
+                if (validateBtn) {
+                    validateBtn.disabled = true;
+                    validateBtn.classList.add('opacity-70', 'cursor-not-allowed');
+                    validateBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Validando...';
+                }
+
+                const res = await apiFetch('/api/v1/tickets/validate', {
+                    method: 'POST',
+                    body: JSON.stringify({ qr_hash: inputCode })
+                });
+
+                const data = await res.json();
+
+                if (res.status === 404) {
+                    resultBox.className = 'p-4 rounded-xl border text-sm font-medium bg-amber-500/20 border-amber-500/40 text-amber-300';
+                    resultBox.innerHTML = `<i class="fa-solid fa-triangle-exclamation mr-2"></i> <strong>Código Inexistente:</strong> ${escapeHtml(data.error)}`;
+                    resultBox.classList.remove('hidden');
+                    return;
+                }
+
+                if (!res.ok) {
+                    resultBox.className = 'p-4 rounded-xl border text-sm font-medium bg-rose-500/20 border-rose-500/40 text-rose-300';
+                    resultBox.innerHTML = `<i class="fa-solid fa-ban mr-2"></i> <strong>ALERTA:</strong> ${escapeHtml(data.error)}`;
+                    resultBox.classList.remove('hidden');
+                    return;
+                }
+
+                await loadDatabase();
+                renderMyTickets();
+
+                resultBox.className = 'p-4 rounded-xl border text-sm font-medium bg-emerald-500/20 border-emerald-500/40 text-emerald-300';
+                resultBox.innerHTML = `<i class="fa-solid fa-circle-check mr-2"></i> <strong>Entrada Liberada:</strong> ${escapeHtml(data.message)}`;
+                resultBox.classList.remove('hidden');
+            } catch (err) {
+                showNoticeModal('Erro de Conexão', 'Não foi possível validar o ingresso no servidor.');
+            } finally {
+                isValidatingGate = false;
+                if (validateBtn) {
+                    validateBtn.disabled = false;
+                    validateBtn.classList.remove('opacity-70', 'cursor-not-allowed');
+                    validateBtn.innerHTML = originalHTML;
+                }
+            }
         }
-
-        const res = await apiFetch('/api/v1/tickets/validate', {
-            method: 'POST',
-            body: JSON.stringify({ qr_hash: inputCode })
-        });
-
-        const data = await res.json();
-
-        if (res.status === 404) {
-            resultBox.className = 'p-4 rounded-xl border text-sm font-medium bg-amber-500/20 border-amber-500/40 text-amber-300';
-            resultBox.innerHTML = `<i class="fa-solid fa-triangle-exclamation mr-2"></i> <strong>Código Inexistente:</strong> ${escapeHtml(data.error)}`;
-            resultBox.classList.remove('hidden');
-            return;
-        }
-
-        if (!res.ok) {
-            resultBox.className = 'p-4 rounded-xl border text-sm font-medium bg-rose-500/20 border-rose-500/40 text-rose-300';
-            resultBox.innerHTML = `<i class="fa-solid fa-ban mr-2"></i> <strong>ALERTA:</strong> ${escapeHtml(data.error)}`;
-            resultBox.classList.remove('hidden');
-            return;
-        }
-
-        await loadDatabase();
-        renderMyTickets();
-
-        resultBox.className = 'p-4 rounded-xl border text-sm font-medium bg-emerald-500/20 border-emerald-500/40 text-emerald-300';
-        resultBox.innerHTML = `<i class="fa-solid fa-circle-check mr-2"></i> <strong>Entrada Liberada:</strong> ${escapeHtml(data.message)}`;
-        resultBox.classList.remove('hidden');
-    } catch (err) {
-        showNoticeModal('Erro de Conexão', 'Não foi possível validar o ingresso no servidor.');
-    } finally {
-        isValidatingGate = false;
-        if (validateBtn) {
-            validateBtn.disabled = false;
-            validateBtn.classList.remove('opacity-70', 'cursor-not-allowed');
-            validateBtn.innerHTML = originalHTML;
-        }
-    }
-}
 
         let isCreatingEvent = false;
 
-async function handleCreateEvent(e) {
-    if (e) e.preventDefault();
-    if (isCreatingEvent) return false;
+        async function handleCreateEvent(e) {
+            if (e) e.preventDefault();
+            if (isCreatingEvent) return false;
 
-    const submitBtn = document.querySelector('#form-create-event button[type="submit"]');
-    const originalHTML = submitBtn ? submitBtn.innerHTML : 'Publicar Atração Imediatamente';
+            const submitBtn = document.querySelector('#form-create-event button[type="submit"]');
+            const originalHTML = submitBtn ? submitBtn.innerHTML : 'Publicar Atração Imediatamente';
 
-    try {
-        if (!currentUser || currentUser.role !== 'EMPRESA') {
-            showNoticeModal('Acesso Negado', 'Somente produtoras empresariais podem publicar atrações.');
-            return false;
-        }
+            try {
+                if (!currentUser || currentUser.role !== 'EMPRESA') {
+                    showNoticeModal('Acesso Negado', 'Somente produtoras empresariais podem publicar atrações.');
+                    return false;
+                }
 
-        const title = document.getElementById('new-title').value.trim();
-        const cat = document.getElementById('new-cat').value;
-        const price = parseFloat(document.getElementById('new-price').value);
-        const stock = parseInt(document.getElementById('new-stock').value);
-        let imgInput = document.getElementById('new-img').value.trim();
+                const title = document.getElementById('new-title').value.trim();
+                const cat = document.getElementById('new-cat').value;
+                const price = parseFloat(document.getElementById('new-price').value);
+                const stock = parseInt(document.getElementById('new-stock').value);
+                let imgInput = document.getElementById('new-img').value.trim();
 
-        if (!title || isNaN(price) || isNaN(stock)) {
-            showNoticeModal('Dados Inválidos', 'Preencha todos os campos do evento corretamente.');
-            return false;
-        }
+                if (!title || isNaN(price) || isNaN(stock)) {
+                    showNoticeModal('Dados Inválidos', 'Preencha todos os campos do evento corretamente.');
+                    return false;
+                }
 
-        isCreatingEvent = true;
-        if (submitBtn) {
-            submitBtn.disabled = true;
-            submitBtn.classList.add('opacity-70', 'cursor-not-allowed');
-            submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i> Publicando evento...';
-        }
+                isCreatingEvent = true;
+                if (submitBtn) {
+                    submitBtn.disabled = true;
+                    submitBtn.classList.add('opacity-70', 'cursor-not-allowed');
+                    submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i> Publicando evento...';
+                }
 
-        if (imgInput) {
-            if (!imgInput.startsWith('http://') && !imgInput.startsWith('https://') && !imgInput.startsWith('data:')) {
-                imgInput = 'https://' + imgInput;
+                if (imgInput) {
+                    if (!imgInput.startsWith('http://') && !imgInput.startsWith('https://') && !imgInput.startsWith('data:')) {
+                        imgInput = 'https://' + imgInput;
+                    }
+                } else {
+                    imgInput = FALLBACK_EVENT_IMAGE;
+                }
+
+                const res = await apiFetch('/api/v1/events', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        company_id: currentUser.id,
+                        title: title,
+                        category: cat,
+                        price: price,
+                        stock: stock,
+                        img: imgInput
+                    })
+                });
+
+                const data = await res.json().catch(() => ({}));
+
+                if (!res.ok) {
+                    showNoticeModal('Erro ao Publicar', data.error || 'Não foi possível salvar o evento no banco.');
+                    return false;
+                }
+
+                await loadDatabase();
+                applyEventFilters();
+                renderCompanyDashboard();
+                renderAdminTables();
+
+                const formElem = document.getElementById('form-create-event');
+                if (formElem) formElem.reset();
+                closeModal('modal-novo-evento');
+
+                showNoticeModal('Atração Publicada!', `O evento "${title}" foi publicado com sucesso no catálogo.`, 'check');
+            } catch (err) {
+                console.error("Erro ao publicar evento:", err);
+                showNoticeModal('Erro de Conexão', 'Falha ao enviar o evento: ' + err.message);
+            } finally {
+                isCreatingEvent = false;
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.classList.remove('opacity-70', 'cursor-not-allowed');
+                    submitBtn.innerHTML = originalHTML;
+                }
             }
-        } else {
-            imgInput = FALLBACK_EVENT_IMAGE;
-        }
-
-        const res = await apiFetch('/api/v1/events', {
-            method: 'POST',
-            body: JSON.stringify({
-                company_id: currentUser.id,
-                title: title,
-                category: cat,
-                price: price,
-                stock: stock,
-                img: imgInput
-            })
-        });
-
-        const data = await res.json().catch(() => ({}));
-
-        if (!res.ok) {
-            showNoticeModal('Erro ao Publicar', data.error || 'Não foi possível salvar o evento no banco.');
             return false;
         }
 
-        await loadDatabase();
-        applyEventFilters();
-        renderCompanyDashboard();
-        renderAdminTables();
-
-        const formElem = document.getElementById('form-create-event');
-        if (formElem) formElem.reset();
-        closeModal('modal-novo-evento');
-
-        showNoticeModal('Atração Publicada!', `O evento "${title}" foi publicado com sucesso no catálogo.`, 'check');
-    } catch (err) {
-        console.error("Erro ao publicar evento:", err);
-        showNoticeModal('Erro de Conexão', 'Falha ao enviar o evento: ' + err.message);
-    } finally {
-        isCreatingEvent = false;
-        if (submitBtn) {
-            submitBtn.disabled = false;
-            submitBtn.classList.remove('opacity-70', 'cursor-not-allowed');
-            submitBtn.innerHTML = originalHTML;
-        }
-    }
-    return false;
-}
-
-        // Abrir Modal de Edição de Evento
         function openEditEventModal(evtId) {
             const evt = eventsDatabase.find(e => e.id === evtId);
             if (!evt) return;
@@ -1705,67 +1714,65 @@ async function handleCreateEvent(e) {
             openModal('modal-editar-evento');
         }
 
-        // Salvar Edição do Evento
         async function saveEditedEvent(e) {
-    if (e) e.preventDefault();
-    try {
-        const evtId = document.getElementById('edit-evt-id').value;
-        const evt = eventsDatabase.find(e => e.id === evtId);
-        if (!evt) return false;
+            if (e) e.preventDefault();
+            try {
+                const evtId = document.getElementById('edit-evt-id').value;
+                const evt = eventsDatabase.find(e => e.id === evtId);
+                if (!evt) return false;
 
-        const title = document.getElementById('edit-title').value.trim();
-        const cat = document.getElementById('edit-cat').value;
-        const price = parseFloat(document.getElementById('edit-price').value);
-        const stock = parseInt(document.getElementById('edit-stock').value);
-        let imgInput = document.getElementById('edit-img').value.trim();
+                const title = document.getElementById('edit-title').value.trim();
+                const cat = document.getElementById('edit-cat').value;
+                const price = parseFloat(document.getElementById('edit-price').value);
+                const stock = parseInt(document.getElementById('edit-stock').value);
+                let imgInput = document.getElementById('edit-img').value.trim();
 
-        if (!title || isNaN(price) || isNaN(stock)) {
-            showNoticeModal('Dados Inválidos', 'Preencha os campos corretamente.');
-            return false;
-        }
+                if (!title || isNaN(price) || isNaN(stock)) {
+                    showNoticeModal('Dados Inválidos', 'Preencha os campos corretamente.');
+                    return false;
+                }
 
-        if (imgInput) {
-            if (!imgInput.startsWith('http://') && !imgInput.startsWith('https://') && !imgInput.startsWith('data:')) {
-                imgInput = 'https://' + imgInput;
+                if (imgInput) {
+                    if (!imgInput.startsWith('http://') && !imgInput.startsWith('https://') && !imgInput.startsWith('data:')) {
+                        imgInput = 'https://' + imgInput;
+                    }
+                } else {
+                    imgInput = FALLBACK_EVENT_IMAGE;
+                }
+
+                const res = await apiFetch(`/api/v1/events/${evtId}`, {
+                    method: 'PUT',
+                    body: JSON.stringify({
+                        title,
+                        category: cat,
+                        price,
+                        stock,
+                        img: imgInput
+                    })
+                });
+
+                const data = await res.json().catch(() => ({}));
+
+                if (!res.ok) {
+                    showNoticeModal('Erro ao Salvar', data.error || 'Não foi possível atualizar o evento no banco.');
+                    return false;
+                }
+
+                await loadDatabase();
+
+                applyEventFilters();
+                renderCompanyDashboard();
+                renderAdminTables();
+
+                closeModal('modal-editar-evento');
+                showNoticeModal('Atração Atualizada!', `As alterações do evento "${title}" foram salvas no banco de dados.`, 'check');
+            } catch (err) {
+                console.error("Erro ao salvar edição:", err);
+                showNoticeModal('Erro de Conexão', 'Falha ao comunicar com o servidor.');
             }
-        } else {
-            imgInput = FALLBACK_EVENT_IMAGE;
-        }
-
-        const res = await apiFetch(`/api/v1/events/${evtId}`, {
-            method: 'PUT',
-            body: JSON.stringify({
-                title,
-                category: cat,
-                price,
-                stock,
-                img: imgInput
-            })
-        });
-
-        const data = await res.json().catch(() => ({}));
-
-        if (!res.ok) {
-            showNoticeModal('Erro ao Salvar', data.error || 'Não foi possível atualizar o evento no banco.');
             return false;
         }
 
-        await loadDatabase();
-
-        applyEventFilters();
-        renderCompanyDashboard();
-        renderAdminTables();
-
-        closeModal('modal-editar-evento');
-        showNoticeModal('Atração Atualizada!', `As alterações do evento "${title}" foram salvas no banco de dados.`, 'check');
-    } catch (err) {
-        console.error("Erro ao salvar edição:", err);
-        showNoticeModal('Erro de Conexão', 'Falha ao comunicar com o servidor.');
-    }
-    return false;
-}
-
-        // Excluir Evento (com confirmação)
         function confirmDeleteEvent(evtId, evtTitle) {
             showNoticeModal(
                 'Excluir Atração',
@@ -1797,18 +1804,17 @@ async function handleCreateEvent(e) {
             }
         }
 
-        // Renderizar Painel da Empresa
         function renderCompanyDashboard() {
             if (!currentUser || currentUser.role !== 'EMPRESA') return;
 
             const companyEvents = eventsDatabase.filter(e => e.company_id === currentUser.id);
             const companyEventIds = companyEvents.map(e => e.id);
-            
+
             const companyTickets = ticketsDatabase.filter(t => companyEventIds.includes(t.event_id));
             const companyTxs = financialTransactions.filter(f => companyTickets.some(t => t.id === f.ticket_id) || f.company_id === currentUser.id);
 
-            const gross = companyTxs.reduce((acc, t) => acc + t.total_amount, 0);
-            const net = companyTxs.reduce((acc, t) => acc + t.company_share_80, 0);
+            const gross = companyTxs.reduce((acc, t) => acc + Number(t.total_amount), 0);
+            const net = companyTxs.reduce((acc, t) => acc + Number(t.company_share_80), 0);
 
             const elemSold = document.getElementById('company-kpi-sold');
             const elemGross = document.getElementById('company-kpi-gross');
@@ -1840,7 +1846,7 @@ async function handleCreateEvent(e) {
                         <button onclick="openEditEventModal('${evt.id}')" class="px-3 py-1.5 bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 font-bold rounded-lg text-xs transition inline-flex items-center gap-1">
                             <i class="fa-solid fa-pen-to-square"></i> Editar
                         </button>
-                        <button onclick="confirmDeleteEvent('${evt.id}', '${escapeHtml(evt.title).replace(/'/g, "\\'")}')" class="px-3 py-1.5 bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-bold rounded-lg text-xs transition inline-flex items-center gap-1">
+                        <button onclick="confirmDeleteEvent('${evt.id}', '${escapeHtml(evt.title).replace(/'/g, "\'")}')" class="px-3 py-1.5 bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-bold rounded-lg text-xs transition inline-flex items-center gap-1">
                             <i class="fa-solid fa-trash"></i> Excluir
                         </button>
                     </td>
@@ -1849,13 +1855,12 @@ async function handleCreateEvent(e) {
             });
         }
 
-        // Renderizar Painel ADMIN
         function renderAdminTables() {
             const elemGmv = document.getElementById('admin-kpi-gmv');
             if (!elemGmv) return;
 
-            const gmv = financialTransactions.reduce((acc, t) => acc + t.total_amount, 0);
-            const commission = financialTransactions.reduce((acc, t) => acc + t.platform_share_20, 0);
+            const gmv = financialTransactions.reduce((acc, t) => acc + Number(t.total_amount), 0);
+            const commission = financialTransactions.reduce((acc, t) => acc + Number(t.platform_share_20), 0);
 
             elemGmv.textContent = `R$ ${gmv.toFixed(2)}`;
             const commElem = document.getElementById('admin-kpi-commission');
@@ -1879,9 +1884,9 @@ async function handleCreateEvent(e) {
                         const compEventIds = compEvents.map(e => e.id);
                         const compTickets = ticketsDatabase.filter(t => compEventIds.includes(t.event_id));
                         const compTxs = financialTransactions.filter(f => compTickets.some(t => t.id === f.ticket_id) || f.company_id === comp.id);
-                        
-                        const grossRev = compTxs.reduce((acc, t) => acc + t.total_amount, 0);
-                        const platformCommission = compTxs.reduce((acc, t) => acc + t.platform_share_20, 0);
+
+                        const grossRev = compTxs.reduce((acc, t) => acc + Number(t.total_amount), 0);
+                        const platformCommission = compTxs.reduce((acc, t) => acc + Number(t.platform_share_20), 0);
 
                         const tr = document.createElement('tr');
                         tr.innerHTML = `
@@ -2000,8 +2005,8 @@ async function handleCreateEvent(e) {
                 await loadDatabase();
                 updateAuthState();
                 showNoticeModal(
-                    'Papel Atualizado!', 
-                    `O usuário "${usr.name}" foi alterado de [${oldRole}] para [${newRole}] no banco de dados.`, 
+                    'Papel Atualizado!',
+                    `O usuário "${usr.name}" foi alterado de [${oldRole}] para [${newRole}] no banco de dados.`,
                     'check'
                 );
             } catch (err) {
@@ -2063,108 +2068,99 @@ async function handleCreateEvent(e) {
         }
 
         function isValidEmail(email) {
-    return /^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/.test(String(email || '').trim());
-}
+            return /^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/.test(String(email || '').trim());
+        }
 
         async function handleLoginSubmit(e) {
-    if (e) e.preventDefault();
-    try {
-        const emailInp = document.getElementById('login-email');
-        const passInp = document.getElementById('login-password');
-        const email = emailInp ? emailInp.value.trim() : '';
-        const password = passInp ? passInp.value : '';
+            if (e) e.preventDefault();
+            try {
+                const emailInp = document.getElementById('login-email');
+                const passInp = document.getElementById('login-password');
+                const email = emailInp ? emailInp.value.trim() : '';
+                const password = passInp ? passInp.value : '';
 
-        if (!isValidEmail(email)) {
-            showNoticeModal('E-mail Inválido', 'Digite um e-mail completo com @ e domínio (ex: nome@gmail.com).');
+                if (!isValidEmail(email)) {
+                    showNoticeModal('E-mail Inválido', 'Digite um e-mail completo com @ e domínio (ex: nome@gmail.com).');
+                    return false;
+                }
+
+                const res = await fetch('/api/v1/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email, password })
+                });
+
+                const data = await res.json();
+
+                if (!res.ok) {
+                    showNoticeModal('Falha no Login', data.error || 'E-mail ou senha inválidos.');
+                    return false;
+                }
+
+                currentUser = data;
+                saveDatabase();
+                await loadDatabase();
+                applyEventFilters();
+                closeModal('modal-login');
+                navigateTo('home');
+                updateAuthState();
+                showToast(`Bem-vindo de volta, ${data.name}!`);
+            } catch (err) {
+                console.error("Erro no login:", err);
+                showNoticeModal('Erro de Conexão', 'Não foi possível conectar ao servidor.');
+            }
             return false;
         }
 
-        const res = await fetch('/api/v1/login', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email, password })
-        });
+        async function handleRegisterSubmit(e) {
+            if (e) e.preventDefault();
+            try {
+                const nameInp = document.getElementById('reg-name');
+                const emailInp = document.getElementById('reg-email');
+                const passInp = document.getElementById('reg-password');
 
-        const data = await res.json();
+                const name = nameInp ? nameInp.value.trim() : '';
+                const email = emailInp ? emailInp.value.trim() : '';
+                const password = passInp ? passInp.value : '';
 
-        if (!res.ok) {
-            showNoticeModal('Falha no Login', data.error || 'E-mail ou senha inválidos.');
+                if (!name || !email || !password) {
+                    showNoticeModal('Dados Incompletos', 'Preencha todos os campos.');
+                    return false;
+                }
+
+                if (!isValidEmail(email)) {
+                    showNoticeModal('E-mail Inválido', 'Informe um endereço de e-mail válido (ex: marcos@gmail.com ou nome@outlook.com).');
+                    return false;
+                }
+
+                const res = await fetch('/api/v1/register', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name, email, password })
+                });
+
+                const data = await res.json();
+
+                if (!res.ok) {
+                    showNoticeModal('Erro no Cadastro', data.error || 'Não foi possível criar a conta.');
+                    return false;
+                }
+
+                currentUser = data;
+                saveDatabase();
+                await loadDatabase();
+                applyEventFilters();
+
+                closeModal('modal-cadastro');
+                navigateTo('home');
+                updateAuthState();
+                showNoticeModal('Conta Criada!', `Sua conta [PUBLICO] foi cadastrada no banco de dados com sucesso!`, 'check');
+            } catch (err) {
+                console.error("Erro no cadastro:", err);
+                showNoticeModal('Erro de Conexão', 'Falha ao enviar dados de cadastro para a API.');
+            }
             return false;
         }
-
-        currentUser = data;
-        saveDatabase();
-        await loadDatabase();
-        currentUser = data;
-        saveDatabase();
-        await loadDatabase();
-        applyEventFilters();
-        closeModal('modal-login');
-        navigateTo('home');
-        updateAuthState();
-        showToast(`Bem-vindo de volta, ${data.name}!`);
-
-    } catch (err) {
-        console.error("Erro no login:", err);
-        showNoticeModal('Erro de Conexão', 'Não foi possível conectar ao servidor.');
-    }
-    return false;
-}
-
-async function handleRegisterSubmit(e) {
-    if (e) e.preventDefault();
-    try {
-        const nameInp = document.getElementById('reg-name');
-        const emailInp = document.getElementById('reg-email');
-        const passInp = document.getElementById('reg-password');
-
-        const name = nameInp ? nameInp.value.trim() : '';
-        const email = emailInp ? emailInp.value.trim() : '';
-        const password = passInp ? passInp.value : '';
-
-        if (!name || !email || !password) {
-            showNoticeModal('Dados Incompletos', 'Preencha todos os campos.');
-            return false;
-        }
-
-        if (!isValidEmail(email)) {
-            showNoticeModal('E-mail Inválido', 'Informe um endereço de e-mail válido (ex: marcos@gmail.com ou nome@outlook.com).');
-            return false;
-        }
-
-        const res = await fetch('/api/v1/register', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name, email, password })
-        });
-
-        const data = await res.json();
-
-        if (!res.ok) {
-            showNoticeModal('Erro no Cadastro', data.error || 'Não foi possível criar a conta.');
-            return false;
-        }
-
-        currentUser = data;
-        saveDatabase();
-        await loadDatabase();
-        applyEventFilters();
-
-        closeModal('modal-cadastro');
-        navigateTo('home');
-        updateAuthState();
-        showNoticeModal('Conta Criada!', `Sua conta [PUBLICO] foi cadastrada no banco de dados com sucesso!`, 'check');
-    } catch (err) {
-        console.error("Erro no cadastro:", err);
-        showNoticeModal('Erro de Conexão', 'Falha ao enviar dados de cadastro para a API.');
-    }
-    return false;
-}
-
-
-
-
-        
 
         function logout() {
             currentUser = null;
@@ -2234,7 +2230,7 @@ async function handleRegisterSubmit(e) {
             if (!list) return;
             list.innerHTML = '';
 
-            const userReqs = currentUser 
+            const userReqs = currentUser
                 ? companyRequests.filter(r => r.user_id === currentUser.id || (r.email && r.email.toLowerCase() === currentUser.email.toLowerCase()))
                 : [];
 
@@ -2307,7 +2303,6 @@ async function handleRegisterSubmit(e) {
             return false;
         }
 
-        // Modais e Utilitários
         function openModal(id) {
             const m = document.getElementById(id);
             if (m) {
@@ -2366,8 +2361,8 @@ async function handleRegisterSubmit(e) {
                 if (actions && Array.isArray(actions)) {
                     actions.forEach(act => {
                         const btn = document.createElement('button');
-                        btn.className = act.primary 
-                            ? 'w-full py-2.5 mb-2 bg-brand-500 hover:bg-brand-600 text-slate-950 font-bold rounded-xl text-xs transition' 
+                        btn.className = act.primary
+                            ? 'w-full py-2.5 mb-2 bg-brand-500 hover:bg-brand-600 text-slate-950 font-bold rounded-xl text-xs transition'
                             : 'w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-white font-bold rounded-xl text-xs transition';
                         btn.textContent = act.label;
                         btn.onclick = () => {
@@ -2394,7 +2389,7 @@ async function handleRegisterSubmit(e) {
             const toast = document.createElement('div');
             toast.className = 'bg-slate-800 border border-brand-500/40 text-white px-4 py-3 rounded-xl shadow-2xl text-xs font-semibold flex items-center gap-2 transform transition-all duration-300 opacity-0 translate-y-2 pointer-events-auto';
             toast.innerHTML = `<i class="fa-solid fa-circle-check text-brand-400 text-sm"></i> ${escapeHtml(message)}`;
-            
+
             container.appendChild(toast);
 
             setTimeout(() => {

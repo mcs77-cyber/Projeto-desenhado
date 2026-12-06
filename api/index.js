@@ -15,19 +15,20 @@ const pool = new Pool({
 // Imagem base padrão atraente (palco/show iluminado em alta resolução)
 const DEFAULT_EVENT_IMG = 'https://images.unsplash.com/photo-1540039155733-5bb30b53aa14?w=1000&auto=format&fit=crop&q=85';
 
-
 // Validação de formato de e-mail
 function isValidEmail(email) {
     const clean = String(email || '').trim().toLowerCase();
     return /^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/.test(clean);
 }
 
-// Helper para buscar o perfil real diretamente no banco Neon
+// Helper para buscar o perfil real diretamente no banco Neon (sem case-sensitive)
 async function getAuthenticatedUser(req) {
-    const userId = req.headers['x-user-id'] || req.query.user_id || req.body?.actor_id;
+    const rawId = req.headers['x-user-id'] || req.query.user_id || req.body?.actor_id;
+    const userId = String(rawId || '').trim();
     if (!userId) return null;
+
     const result = await pool.query(
-        'SELECT id, name, email, role, initials FROM users WHERE id = $1',
+        'SELECT id, name, email, role, initials FROM users WHERE TRIM(id) = $1',
         [userId]
     );
     return result.rows[0] || null;
@@ -38,7 +39,7 @@ async function requireAdmin(req, res, next) {
     try {
         const user = await getAuthenticatedUser(req);
         if (!user) return res.status(401).json({ error: 'Não autenticado.' });
-        if (user.role !== 'ADMIN') {
+        if (String(user.role || '').toUpperCase() !== 'ADMIN') {
             return res.status(403).json({ error: 'Acesso negado: restrito a administradores.' });
         }
         req.authUser = user;
@@ -53,7 +54,8 @@ async function requireCompanyOrAdmin(req, res, next) {
     try {
         const user = await getAuthenticatedUser(req);
         if (!user) return res.status(401).json({ error: 'Não autenticado.' });
-        if (user.role !== 'EMPRESA' && user.role !== 'ADMIN') {
+        const role = String(user.role || '').toUpperCase();
+        if (role !== 'EMPRESA' && role !== 'ADMIN') {
             return res.status(403).json({ error: 'Acesso negado: apenas empresas ou administradores.' });
         }
         req.authUser = user;
@@ -65,6 +67,7 @@ async function requireCompanyOrAdmin(req, res, next) {
 
 // 1. Sincronizar estado inicial + Auto-Seed (filtra dados conforme o perfil real no banco)
 app.get('/api/v1/state', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
     try {
         const userCheck = await pool.query('SELECT COUNT(*) FROM users');
         if (Number(userCheck.rows[0].count) === 0) {
@@ -87,11 +90,13 @@ app.get('/api/v1/state', async (req, res) => {
         }
 
         const authUser = await getAuthenticatedUser(req);
+        const role = authUser ? String(authUser.role || '').toUpperCase() : '';
+
         const eventsRes = await pool.query('SELECT * FROM events ORDER BY title ASC');
         const events = eventsRes.rows.map(e => ({ ...e, price: Number(e.price) }));
 
         // Se for ADMIN real no banco, libera a visão completa
-        if (authUser && authUser.role === 'ADMIN') {
+        if (authUser && role === 'ADMIN') {
             const [users, tickets, transactions, requests] = await Promise.all([
                 pool.query('SELECT id, name, email, role, initials FROM users ORDER BY name ASC'),
                 pool.query('SELECT * FROM tickets ORDER BY created_at DESC'),
@@ -114,7 +119,7 @@ app.get('/api/v1/state', async (req, res) => {
         }
 
         // Se for EMPRESA real no banco, libera apenas os dados da própria empresa
-        if (authUser && authUser.role === 'EMPRESA') {
+        if (authUser && role === 'EMPRESA') {
             const [tickets, transactions] = await Promise.all([
                 pool.query(
                     `SELECT t.* FROM tickets t 
@@ -193,8 +198,8 @@ app.post('/api/v1/register', async (req, res) => {
     }
 
     if (!isValidEmail(cleanEmail)) {
-        return res.status(400).json({ 
-            error: 'Domínio de e-mail não permitido. Use um provedor válido (ex: @gmail.com, @outlook.com ou .com.br).' 
+        return res.status(400).json({
+            error: 'E-mail inválido. Informe um endereço completo com @ e domínio.'
         });
     }
 
@@ -229,7 +234,7 @@ app.put('/api/v1/users/me', async (req, res) => {
         }
 
         if (!isValidEmail(cleanEmail)) {
-            return res.status(400).json({ error: 'Domínio de e-mail inválido.' });
+            return res.status(400).json({ error: 'Formato de e-mail inválido.' });
         }
 
         const initials = cleanName.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'U';
@@ -252,14 +257,14 @@ app.put('/api/v1/users/me', async (req, res) => {
 // 4. Checkout com Split Financeiro 80/20
 app.post('/api/v1/events/:id/purchase', async (req, res) => {
     const authUser = await getAuthenticatedUser(req);
-    const userId = authUser ? authUser.id : req.body?.user_id;
+    const userId = authUser ? authUser.id : String(req.body?.user_id || '').trim();
     const eventId = req.params.id;
     const client = await pool.connect();
 
     try {
         await client.query('BEGIN');
 
-        const userRes = await client.query('SELECT id FROM users WHERE id = $1', [userId]);
+        const userRes = await client.query('SELECT id FROM users WHERE TRIM(id) = $1', [userId]);
         if (userRes.rows.length === 0) {
             await client.query('ROLLBACK');
             return res.status(401).json({ error: 'Usuário inválido para compra.' });
@@ -275,18 +280,18 @@ app.post('/api/v1/events/:id/purchase', async (req, res) => {
 
         await client.query('UPDATE events SET stock = stock - 1 WHERE id = $1', [eventId]);
 
-        const ticketId = `tkt-${Date.now()}`;
+        const ticketId = `tkt-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
         const qrHash = 'QR-' + crypto.randomBytes(4).toString('hex').toUpperCase();
         const total = Number(evt.price);
 
         const tktRes = await client.query(
             'INSERT INTO tickets (id, user_id, event_id, event_title, price, qr_hash) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *',
-            [ticketId, userId, eventId, evt.title, total, qrHash]
+            [ticketId, userRes.rows[0].id, eventId, evt.title, total, qrHash]
         );
 
         await client.query(
             'INSERT INTO financial_transactions (id, ticket_id, company_id, total_amount, company_share_80, platform_share_20) VALUES ($1, $2, $3, $4, $5, $6)',
-            [`fin-${Date.now()}`, ticketId, evt.company_id, total, total * 0.80, total * 0.20]
+            [`fin-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`, ticketId, evt.company_id, total, total * 0.80, total * 0.20]
         );
 
         await client.query('COMMIT');
@@ -298,7 +303,6 @@ app.post('/api/v1/events/:id/purchase', async (req, res) => {
         client.release();
     }
 });
-
 
 // 5. Validador de Portaria Antifraude (protegido para a empresa dona do evento ou ADMIN)
 app.post('/api/v1/tickets/validate', requireCompanyOrAdmin, async (req, res) => {
@@ -318,7 +322,7 @@ app.post('/api/v1/tickets/validate', requireCompanyOrAdmin, async (req, res) => 
             return res.status(404).json({ status: 'NOT_FOUND', error: 'Código inexistente no sistema.' });
         }
 
-        if (req.authUser.role !== 'ADMIN' && ticket.company_id !== req.authUser.id) {
+        if (String(req.authUser.role || '').toUpperCase() !== 'ADMIN' && ticket.company_id !== req.authUser.id) {
             return res.status(403).json({
                 status: 'FORBIDDEN',
                 error: 'Este ingresso pertence a um evento de outra empresa produtora.'
@@ -362,7 +366,9 @@ app.post('/api/v1/events/:id/like', async (req, res) => {
 // 7. Criar Evento (protegido para EMPRESA ou ADMIN + imagem padrão automática)
 app.post('/api/v1/events', requireCompanyOrAdmin, async (req, res) => {
     const { company_id, title, category, price, stock, img } = req.body;
-    const ownerId = req.authUser.role === 'ADMIN' ? (company_id || req.authUser.id) : req.authUser.id;
+    const ownerId = String(req.authUser.role || '').toUpperCase() === 'ADMIN'
+        ? (company_id || req.authUser.id)
+        : req.authUser.id;
     const cleanImg = String(img || '').trim() || DEFAULT_EVENT_IMG;
     const id = `evt-${Date.now()}`;
 
@@ -392,7 +398,7 @@ app.put('/api/v1/events/:id', requireCompanyOrAdmin, async (req, res) => {
         const existing = await pool.query('SELECT company_id FROM events WHERE id = $1', [id]);
         if (existing.rowCount === 0) return res.status(404).json({ error: 'Evento não encontrado no banco.' });
 
-        if (req.authUser.role !== 'ADMIN' && existing.rows[0].company_id !== req.authUser.id) {
+        if (String(req.authUser.role || '').toUpperCase() !== 'ADMIN' && existing.rows[0].company_id !== req.authUser.id) {
             return res.status(403).json({ error: 'Você só pode editar eventos da sua própria empresa.' });
         }
 
@@ -429,7 +435,7 @@ app.delete('/api/v1/events/:id', requireCompanyOrAdmin, async (req, res) => {
             return res.status(404).json({ error: 'Evento não encontrado.' });
         }
 
-        if (req.authUser.role !== 'ADMIN' && existing.rows[0].company_id !== req.authUser.id) {
+        if (String(req.authUser.role || '').toUpperCase() !== 'ADMIN' && existing.rows[0].company_id !== req.authUser.id) {
             await client.query('ROLLBACK');
             return res.status(403).json({ error: 'Sem permissão para excluir este evento.' });
         }
@@ -490,7 +496,7 @@ app.post('/api/v1/company-requests', async (req, res) => {
 // 11. Auditoria ADM: Aprovar ou Rejeitar Solicitação Empresarial
 app.patch('/api/v1/admin/company-requests/:id', requireAdmin, async (req, res) => {
     const { id } = req.params;
-    const { status } = req.body; // 'APROVADO' ou 'REJEITADO'
+    const { status } = req.body;
 
     if (!['APROVADO', 'REJEITADO'].includes(status)) {
         return res.status(400).json({ error: 'Status inválido.' });
@@ -547,7 +553,6 @@ app.patch('/api/v1/admin/users/:id/role', requireAdmin, async (req, res) => {
 });
 
 // 13. Rota Exclusiva do Painel ADM: Excluir usuário
-// 13. Rota Exclusiva do Painel ADM: Excluir usuário
 app.delete('/api/v1/admin/users/:id', requireAdmin, async (req, res) => {
     const targetId = req.params.id;
     if (targetId === req.authUser.id) {
@@ -558,7 +563,6 @@ app.delete('/api/v1/admin/users/:id', requireAdmin, async (req, res) => {
     try {
         await client.query('BEGIN');
 
-        // Remove transações e ingressos ligados aos eventos da empresa (caso seja EMPRESA)
         await client.query(
             `DELETE FROM financial_transactions 
              WHERE company_id = $1 
